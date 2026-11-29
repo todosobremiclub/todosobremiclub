@@ -4,6 +4,7 @@ const db = require('../db');
 const requireAuth = require('../middleware/requireAuth');
 const { uploadImageBuffer } = require('../utils/uploadToFirebase');
 const { initFirebase } = require('../config/firebaseAdmin');
+const { sendPushToClubTopic } = require('../services/notificacionesService'); // 🔔 push al publicar noticia
 
 const router = express.Router();
 
@@ -348,7 +349,29 @@ router.post('/:clubId/noticias', requireAuth, requireClubAccess, async (req, res
       ]
     );
 
-    res.status(201).json({ ok: true, noticia: r.rows[0] });
+    const noticia = r.rows[0];
+
+    // 🔔 Aviso en la app a los destinatarios de la noticia (mismo destino que la noticia:
+    // todos / actividad / categoría / año / combinaciones / falta de pago).
+    // Es "best effort": si el push falla, la noticia igual queda publicada.
+    let pushEnviado = false;
+    try {
+      const rClub = await db.query(`SELECT name FROM clubs WHERE id = $1 LIMIT 1`, [clubId]);
+      const clubName = rClub.rowCount ? rClub.rows[0].name : 'Club';
+      await sendPushToClubTopic({
+        clubId,
+        clubName,
+        titulo: 'Nueva noticia',
+        cuerpo: noticia.titulo,
+        notificacionId: noticia.id,
+        data: dest
+      });
+      pushEnviado = true;
+    } catch (pushErr) {
+      console.error('⚠️ Push de nueva noticia no enviado:', pushErr.message);
+    }
+
+    res.status(201).json({ ok: true, noticia, pushEnviado });
   } catch (e) {
     console.error('❌ POST noticias', e);
     res.status(500).json({ ok: false, error: e.message });
