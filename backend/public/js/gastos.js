@@ -277,19 +277,34 @@ function todayISO() {
   const clubId = getActiveClubId();
   const anio = Number($('gastosAnioSelect')?.value || selectedAnio) || new Date().getFullYear();
 
-  const qs = new URLSearchParams();
-  qs.set('desde', `${anio}-01`);
-  qs.set('hasta', `${anio}-12`);
-  const url = `/club/${clubId}/gastos${qs.toString() ? `?${qs.toString()}` : ''}`;
+  // 🔧 El servidor devuelve como máximo 200 gastos por pedido (los más nuevos primero).
+  // Antes se pedía una sola vez, así que en clubes con muchos gastos los meses más
+  // viejos del año no aparecían. Ahora se piden todas las páginas del año.
+  const LIM = 500;
+  const MAX_PAGINAS = 40; // tope de seguridad (20.000 gastos)
+  const todos = [];
 
-  const res = await fetchAuth(url);
-  const data = await safeJson(res);
-  if (!res.ok || !data.ok) {
-    alert(data.error || 'Error cargando gastos');
-    return;
+  for (let pagina = 0; pagina < MAX_PAGINAS; pagina++) {
+    const qs = new URLSearchParams();
+    qs.set('desde', `${anio}-01`);
+    qs.set('hasta', `${anio}-12`);
+    qs.set('limit', String(LIM));
+    qs.set('offset', String(pagina * LIM));
+    const url = `/club/${clubId}/gastos?${qs.toString()}`;
+
+    const res = await fetchAuth(url);
+    const data = await safeJson(res);
+    if (!res.ok || !data.ok) {
+      alert(data.error || 'Error cargando gastos');
+      return;
+    }
+
+    const lote = data.gastos || [];
+    todos.push(...lote);
+    if (lote.length < LIM) break;
   }
 
-  renderGastosGrouped(data.gastos || []);
+  renderGastosGrouped(todos);
 }
 
 function renderGastosGrouped(gastos = []) {
