@@ -695,6 +695,74 @@ router.get('/carnet/qr', requireAuth, async (req, res) => {
   }
 });
 
+// ======================================================
+// 🔔 POST /app/dispositivos — la app registra el identificador de push (token FCM) de ESTE
+// celular para el socio de la sesión. Permite enviarle avisos directo (y saber cuántos
+// llegaron) en vez de depender de que el celular siga suscripto al grupo del club.
+// Un mismo celular pertenece a un solo socio a la vez: si cambia de socio o de cuenta,
+// se reasigna. club y socio salen siempre del token de sesión.
+// body: { token, plataforma?: 'android'|'ios', app_version? }
+// ======================================================
+router.post('/dispositivos', requireAuth, async (req, res) => {
+  try {
+    const socioId = req.user?.socioId || req.user?.socio_id || null;
+    const clubId = req.user?.clubId || req.user?.club_id || null;
+    if (!socioId || !clubId) {
+      return res.status(401).json({ ok: false, error: 'Token inválido para la app' });
+    }
+
+    const token = String(req.body?.token || '').trim();
+    if (token.length < 32 || token.length > 4096) {
+      return res.status(400).json({ ok: false, error: 'Token de dispositivo inválido' });
+    }
+    const plataformaRaw = String(req.body?.plataforma || '').toLowerCase();
+    const plataforma = ['android', 'ios'].includes(plataformaRaw) ? plataformaRaw : null;
+    const appVersion = String(req.body?.app_version || '').trim().slice(0, 20) || null;
+
+    await db.query(
+      `INSERT INTO dispositivos_push (club_id, socio_id, token, plataforma, app_version, activo, last_seen_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, true, NOW(), NOW())
+       ON CONFLICT (token) DO UPDATE
+         SET club_id = EXCLUDED.club_id,
+             socio_id = EXCLUDED.socio_id,
+             plataforma = COALESCE(EXCLUDED.plataforma, dispositivos_push.plataforma),
+             app_version = COALESCE(EXCLUDED.app_version, dispositivos_push.app_version),
+             activo = true,
+             ultimo_error = NULL,
+             last_seen_at = NOW(),
+             updated_at = NOW()`,
+      [clubId, socioId, token, plataforma, appVersion]
+    );
+
+    return res.json({ ok: true });
+  } catch (e) {
+    console.error('❌ POST /app/dispositivos', e);
+    return res.status(500).json({ ok: false, error: 'Error interno' });
+  }
+});
+
+// POST /app/dispositivos/baja — logout manual: este celular deja de recibir avisos del socio.
+// body: { token }
+router.post('/dispositivos/baja', requireAuth, async (req, res) => {
+  try {
+    const socioId = req.user?.socioId || req.user?.socio_id || null;
+    if (!socioId) return res.status(401).json({ ok: false, error: 'Token inválido para la app' });
+
+    const token = String(req.body?.token || '').trim();
+    if (!token) return res.status(400).json({ ok: false, error: 'Falta el token de dispositivo' });
+
+    await db.query(
+      `UPDATE dispositivos_push SET activo = false, updated_at = NOW()
+        WHERE token = $1 AND socio_id = $2`,
+      [token, socioId]
+    );
+    return res.json({ ok: true });
+  } catch (e) {
+    console.error('❌ POST /app/dispositivos/baja', e);
+    return res.status(500).json({ ok: false, error: 'Error interno' });
+  }
+});
+
 router.get('/config', (req, res) => {
   return res.json({
     ok: true,

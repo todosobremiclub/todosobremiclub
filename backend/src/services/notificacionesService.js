@@ -188,10 +188,166 @@ async function sendPushToClubTopic({ clubId, clubName, titulo, cuerpo, notificac
       clubNombre: String(clubName ?? ''), // ✅ NUEVO
       notificacionId: String(notificacionId),
     },
+    // 🔔 Prioridad alta + identificador de reemplazo: si el celular recibe el mismo aviso por
+    // el grupo (topic) Y por su identificador propio, se muestra UNA sola notificación.
+    ...opcionesEntrega(notificacionId),
   };
 
   const messageId = await admin.messaging().send(message);
   return messageId;
+}
+
+// ===============================
+// 🔔 Opciones de entrega comunes (Android: prioridad alta + tag; iOS: prioridad 10 +
+// collapse-id). El tag/collapse-id es el id de la notificación: dos mensajes con el mismo
+// id se muestran como uno solo en el celular.
+// ===============================
+function opcionesEntrega(notificacionId) {
+  const id = String(notificacionId ?? '').slice(0, 64);
+  return {
+    android: {
+      priority: 'high',
+      notification: id ? { tag: id } : {},
+    },
+    apns: {
+      headers: id
+        ? { 'apns-priority': '10', 'apns-collapse-id': id }
+        : { 'apns-priority': '10' },
+    },
+  };
+}
+
+// ===============================
+// 🔔 Modo de envío de push a la app (variable de entorno PUSH_MODO):
+//   topics (default) -> como siempre: un solo envío al grupo del club (topic).
+//   ambos            -> grupo del club + envío directo a cada celular registrado.
+//   tokens           -> solo envío directo a cada celular registrado.
+// ===============================
+function pushModo() {
+  const m = String(process.env.PUSH_MODO || 'topics').toLowerCase();
+  return ['topics', 'ambos', 'tokens'].includes(m) ? m : 'topics';
+}
+
+// Errores de Firebase que significan "este celular ya no existe / token inválido".
+const TOKEN_INVALIDO = new Set([
+  'messaging/registration-token-not-registered',
+  'messaging/invalid-registration-token',
+  'messaging/invalid-argument',
+]);
+
+// ===============================
+// 🔔 Envío directo a los celulares registrados (tabla dispositivos_push) de los socios
+// del destino elegido. A diferencia del envío por grupo, Firebase informa el resultado
+// de CADA celular: se guarda el resumen en `notificaciones` (push_total / push_ok /
+// push_fallidos / push_sin_dispositivo) y se dan de baja los identificadores inválidos.
+// ===============================
+async function enviarPushPorDispositivos({ clubId, clubName, titulo, cuerpo, notificacionId, data }) {
+  const admin = initFirebase();
+  if (!admin) throw new Error('Firebase no inicializado (faltan FIREBASE_*)');
+
+  // Mismos destinatarios que el WhatsApp / "falta de pago" por socio (calculado en la base).
+  const { sql, params } = buildSociosWhereFromDestino(clubId, data, { incluirSinTelefono: true });
+
+  const rTotal = await db.query(`SELECT COUNT(*)::int AS n FROM (${sql}) x`, params);
+  const totalSocios = rTotal.rows[0].n;
+
+  const rDisp = await db.query(
+    `SELECT d.id, d.token, d.socio_id
+       FROM dispositivos_push d
+      WHERE d.club_id = $1
+        AND d.activo = true
+        AND d.socio_id IN (SELECT x.id FROM (${sql}) x)`,
+    params
+  );
+  const dispositivos = rDisp.rows;
+  const sociosConDispositivo = new Set(dispositivos.map((d) => String(d.socio_id))).size;
+
+  const titleFinal = clubName
+    ? `${String(clubName).trim()} — ${String(titulo ?? '').trim()}`
+    : String(titulo ?? '').trim();
+
+  const base = {
+    notification: {
+      title: String(titleFinal).slice(0, 120),
+      body: String(cuerpo ?? '').slice(0, 200),
+    },
+    data: {
+      type: 'notificacion',
+      clubId: String(clubId),
+      clubNombre: String(clubName ?? ''),
+      notificacionId: String(notificacionId),
+    },
+    ...opcionesEntrega(notificacionId),
+  };
+
+  let ok = 0;
+  let fallidos = 0;
+  const invalidos = [];
+  const errorPorCodigo = {};
+
+  for (let i = 0; i < dispositivos.length; i += 500) {
+    const lote = dispositivos.slice(i, i + 500);
+    try {
+      const r = await admin.messaging().sendEach(lote.map((d) => ({ ...base, token: d.token })));
+      r.responses.forEach((resp, idx) => {
+        if (resp.success) {
+          ok++;
+        } else {
+          fallidos++;
+          const code = resp.error?.code || 'desconocido';
+          errorPorCodigo[code] = (errorPorCodigo[code] || 0) + 1;
+          if (TOKEN_INVALIDO.has(code)) invalidos.push({ id: lote[idx].id, code });
+        }
+      });
+    } catch (e) {
+      // Falla del lote completo (red, credenciales): se cuentan como fallidos sin dar de baja.
+      console.error('❌ push por dispositivos (lote):', e.message);
+      fallidos += lote.length;
+      errorPorCodigo[e.code || 'lote'] = (errorPorCodigo[e.code || 'lote'] || 0) + lote.length;
+    }
+  }
+
+  // Bajar los identificadores que Firebase dice que ya no sirven
+  if (invalidos.length) {
+    try {
+      await db.query(
+        `UPDATE dispositivos_push
+            SET activo = false, ultimo_error = 'token invalido', updated_at = NOW()
+          WHERE id = ANY($1::uuid[])`,
+        [invalidos.map((x) => x.id)]
+      );
+    } catch (e) {
+      console.error('⚠️ no se pudieron dar de baja dispositivos inválidos:', e.message);
+    }
+  }
+
+  const resumen = {
+    totalSocios,
+    sociosConDispositivo,
+    sinDispositivo: Math.max(0, totalSocios - sociosConDispositivo),
+    dispositivos: dispositivos.length,
+    ok,
+    fallidos,
+    invalidosDadosDeBaja: invalidos.length,
+    errores: errorPorCodigo,
+  };
+
+  try {
+    await db.query(
+      `UPDATE notificaciones
+          SET push_total = $1, push_ok = $2, push_fallidos = $3, push_sin_dispositivo = $4
+        WHERE id = $5 AND club_id = $6`,
+      [resumen.dispositivos, ok, fallidos, resumen.sinDispositivo, notificacionId, clubId]
+    );
+  } catch (e) {
+    console.error('⚠️ no se pudo guardar el resumen de push (¿falta la migración?):', e.message);
+  }
+
+  console.log(
+    `📣 push por dispositivos (club ${clubId}): ${ok}/${dispositivos.length} ok, ` +
+    `${fallidos} fallidos, ${resumen.sinDispositivo} socios sin dispositivo de ${totalSocios}`
+  );
+  return resumen;
 }
 
 // ===============================
@@ -405,15 +561,39 @@ async function crearYEnviarNotificacion({ clubId, titulo, cuerpo, data, canal })
 
   // 2) Enviar push (FCM) — solo si el canal elegido incluye la app
   let messageId = null;
+  let pushResumen = null;
   if (canalFinal === 'app' || canalFinal === 'ambos') {
-    messageId = await sendPushToClubTopic({
-      clubId,
-      clubName,
-      titulo: noti.titulo,
-      cuerpo: noti.cuerpo,
-      notificacionId: noti.id,
-      data
-    });
+    const modo = pushModo();
+
+    // Envío al grupo del club (topic): como siempre, salvo que el modo sea "tokens".
+    if (modo !== 'tokens') {
+      messageId = await sendPushToClubTopic({
+        clubId,
+        clubName,
+        titulo: noti.titulo,
+        cuerpo: noti.cuerpo,
+        notificacionId: noti.id,
+        data
+      });
+    }
+
+    // Envío directo a cada celular registrado (con resultado por celular).
+    if (modo !== 'topics') {
+      try {
+        pushResumen = await enviarPushPorDispositivos({
+          clubId,
+          clubName,
+          titulo: noti.titulo,
+          cuerpo: noti.cuerpo,
+          notificacionId: noti.id,
+          data
+        });
+        if (modo === 'tokens') messageId = `tokens:${pushResumen.ok}/${pushResumen.dispositivos}`;
+      } catch (ePush) {
+        console.error('❌ push por dispositivos:', ePush.message);
+        if (modo === 'tokens') throw ePush; // en "ambos" el envío al grupo ya salió
+      }
+    }
 
     // 3) Guardar metadata de envío
     await db.query(
@@ -449,6 +629,7 @@ async function crearYEnviarNotificacion({ clubId, titulo, cuerpo, data, canal })
   return {
     notificacion: { ...noti, sent_at: new Date().toISOString(), firebase_message_id: messageId },
     whatsappResumen,
+    pushResumen,
   };
 }
 
@@ -518,6 +699,8 @@ module.exports = {
   validateDestino,
   buildFcmTarget,
   sendPushToClubTopic,
+  enviarPushPorDispositivos,
+  pushModo,
   buildSociosWhereFromDestino,
   crearYEnviarNotificacion,
   enviarWhatsappNotificacion,

@@ -143,13 +143,37 @@ router.post('/:clubId/notificaciones', requireAuth, requireClubAccess, async (re
       return res.status(400).json({ ok: false, error: eDestino.message });
     }
 
-    const { notificacion, whatsappResumen } = await crearYEnviarNotificacion({
+    const { notificacion, whatsappResumen, pushResumen } = await crearYEnviarNotificacion({
       clubId, titulo, cuerpo, data, canal
     });
 
-    return res.status(201).json({ ok: true, notificacion, whatsappResumen });
+    return res.status(201).json({ ok: true, notificacion, whatsappResumen, pushResumen });
   } catch (e) {
     console.error('❌ POST notificaciones', e);
+    return res.status(500).json({ ok: false, error: e.message });
+  }
+});
+
+// ============================================================
+// 🔔 GET /club/:clubId/notificaciones/dispositivos-resumen
+// Cuántos socios del club tienen la app registrada para recibir push directo
+// (tabla dispositivos_push). Solo lectura.
+// ============================================================
+router.get('/:clubId/notificaciones/dispositivos-resumen', requireAuth, requireClubAccess, async (req, res) => {
+  const { clubId } = req.params;
+  try {
+    const r = await db.query(
+      `SELECT
+         (SELECT COUNT(*) FROM socios WHERE club_id = $1 AND activo = true)::int AS socios_activos,
+         (SELECT COUNT(DISTINCT socio_id) FROM dispositivos_push WHERE club_id = $1 AND activo = true)::int AS socios_con_app,
+         (SELECT COUNT(*) FROM dispositivos_push WHERE club_id = $1 AND activo = true)::int AS dispositivos,
+         (SELECT COUNT(DISTINCT socio_id) FROM dispositivos_push
+           WHERE club_id = $1 AND activo = true AND last_seen_at >= NOW() - INTERVAL '30 days')::int AS socios_vistos_30d`,
+      [clubId]
+    );
+    return res.json({ ok: true, ...r.rows[0] });
+  } catch (e) {
+    console.error('❌ GET dispositivos-resumen', e);
     return res.status(500).json({ ok: false, error: e.message });
   }
 });
