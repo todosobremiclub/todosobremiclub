@@ -8,6 +8,7 @@
 // (Las Clases / entrenamientos viven en la Agenda: ver clasesAppRoutes.js.)
 const express = require('express');
 const db = require('../db');
+const { avisarPendienteAdmins } = require('../services/avisoAdminsService');
 const requireAuth = require('../middleware/requireAuth');
 const disp = require('../services/disponibilidadService');
 const reservasSvc = require('../services/espaciosReservasService');
@@ -129,6 +130,17 @@ router.post('/espacios/reservas', requireAuth, async (req, res) => {
       recursoId: b.recurso_id, fecha: String(b.fecha || ''), horaDesde: String(b.hora_desde || ''),
       comentario: b.comentario
     });
+    // Aviso por mail a los admin del club (best-effort, no bloquea la respuesta)
+    avisarPendienteAdmins({
+      clubId: s.clubId,
+      socioId: s.socioId,
+      tipo: 'reserva_espacio',
+      detalles: [
+        ['Recurso', r.recurso_nombre],
+        ['Turno', _lineaTurnoAviso(r)],
+        ['Comentario', r.comentario_socio]
+      ]
+    });
     return res.status(201).json({ ok: true, reserva: formatoApp(r) });
   } catch (e) {
     return responderError(res, e, 'POST /app/espacios/reservas');
@@ -152,6 +164,18 @@ router.post('/espacios/reservas/multiples', requireAuth, async (req, res) => {
       })),
       comentario: b.comentario
     });
+    if (out.reservas.length) {
+      avisarPendienteAdmins({
+        clubId: s.clubId,
+        socioId: s.socioId,
+        tipo: 'reserva_espacio',
+        detalles: [
+          ['Recurso', out.reservas[0].recurso_nombre],
+          ['Turnos', out.reservas.map(_lineaTurnoAviso).join(' · ')],
+          ['Comentario', out.reservas[0].comentario_socio]
+        ]
+      });
+    }
     return res.status(201).json({
       ok: true,
       reservas: out.reservas.map(formatoApp),
@@ -161,6 +185,15 @@ router.post('/espacios/reservas/multiples', requireAuth, async (req, res) => {
     return responderError(res, e, 'POST /app/espacios/reservas/multiples');
   }
 });
+
+function _fmtFechaAviso(f) {
+  const d = f instanceof Date ? f.toISOString().slice(0, 10) : String(f || '').slice(0, 10);
+  const [y, m, dd] = d.split('-');
+  return y ? `${dd}/${m}/${y}` : d;
+}
+function _lineaTurnoAviso(r) {
+  return `${_fmtFechaAviso(r.fecha)} ${String(r.hora_desde || '').slice(0, 5)} a ${String(r.hora_hasta || '').slice(0, 5)}`;
+}
 
 function formatoApp(r) {
   return {

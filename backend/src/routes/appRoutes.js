@@ -2,6 +2,7 @@
 const express = require('express');
 const jwt = require('jsonwebtoken');
 const db = require('../db');
+const { avisarPendienteAdmins } = require('../services/avisoAdminsService');
 const requireAuth = require('../middleware/requireAuth');
 const { crearLimitador } = require('../middleware/rateLimit');
 const { firmarQr, QR_TTL_SEG } = require('../services/accesoQr');
@@ -518,6 +519,17 @@ router.post('/socios/photo-request', requireAuth, async (req, res) => {
       ]
     );
 
+// Aviso por mail a los admin del club (best-effort, no bloquea la respuesta)
+    avisarPendienteAdmins({
+      clubId,
+      tipo: 'foto',
+      detalles: [
+        ['Socio', `${s.nombre ?? ''} ${s.apellido ?? ''}`.trim()],
+        ['DNI', s.dni],
+        ['Actividad', s.actividad]
+      ]
+    });
+
 return res.json({
       ok: true,
       pendiente_id: r.rows[0].id,
@@ -878,6 +890,7 @@ router.post('/tienda/reservas', requireAuth, async (req, res) => {
 
     const pedidoId = require('crypto').randomUUID();
     const reservasCreadas = [];
+    const lineasAviso = [];
 
     for (const it of items) {
       const cantidadNum = Number(it.cantidad);
@@ -937,9 +950,18 @@ router.post('/tienda/reservas', requireAuth, async (req, res) => {
         [clubId, it.producto_id, socioId, cantidadNum, producto.tiene_talles ? (it.talle_id || null) : null, talleNombre, pedidoId]
       );
       reservasCreadas.push(r.rows[0]);
+      lineasAviso.push(`${producto.nombre}${talleNombre ? ` (talle ${talleNombre})` : ''} x${cantidadNum}`);
     }
 
     await db.query('COMMIT');
+
+    // Aviso por mail a los admin del club (best-effort, no bloquea la respuesta)
+    avisarPendienteAdmins({
+      clubId,
+      socioId,
+      tipo: 'reserva_tienda',
+      detalles: [['Productos', lineasAviso.join(' · ')]]
+    });
 
     return res.status(201).json({ ok: true, pedido_id: pedidoId, reservas: reservasCreadas });
   } catch (e) {

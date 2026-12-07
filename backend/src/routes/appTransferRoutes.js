@@ -1,5 +1,6 @@
 const express = require('express');
 const db = require('../db');
+const { avisarPendienteAdmins } = require('../services/avisoAdminsService');
 const requireAuth = require('../middleware/requireAuth');
 const { uploadImageBuffer } = require('../utils/uploadToFirebase');
 
@@ -500,6 +501,25 @@ router.post('/payments/transfer/proof', requireAuth, async (req, res) => {
         intentoId
       ]
     );
+
+    // Aviso por mail a los admin del club (best-effort, no bloquea la respuesta)
+    db.query('SELECT nombre, apellido, dni FROM socios WHERE id = $1 AND club_id = $2 LIMIT 1', [socioId, clubId])
+      .then((rs) => {
+        const so = rs.rows[0] || {};
+        return avisarPendienteAdmins({
+          clubId,
+          tipo: 'transferencia',
+          detalles: [
+            ['Socio', `${so.nombre ?? ''} ${so.apellido ?? ''}`.trim()],
+            ['DNI', so.dni],
+            ['Período', `${String(mesNum).padStart(2, '0')}/${anioNum}`],
+            ['Monto informado', `$ ${Number(montoReal).toLocaleString('es-AR')}`],
+            ['Tipo de pago', esParcial ? 'Parcial' : 'Completo'],
+            ['Cuenta de origen', String(cuentaOrigen).trim()]
+          ]
+        });
+      })
+      .catch((e) => console.error('❌ aviso admin transferencia', e?.message || e));
 
     return res.json({
       ok: true,

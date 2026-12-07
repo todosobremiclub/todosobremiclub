@@ -1,5 +1,6 @@
 const express = require('express');
 const db = require('../db');
+const { avisarPendienteAdmins } = require('../services/avisoAdminsService');
 const { uploadImageBuffer } = require('../utils/uploadToFirebase');
 
 const router = express.Router();
@@ -334,6 +335,20 @@ VALUES
   tipoFinal
 ]
     );
+
+    // Aviso por mail a los admin del club (best-effort, no bloquea la respuesta)
+    avisarPendienteAdmins({
+      clubId,
+      tipo: tipoFinal,
+      detalles: [
+        ['Nombre', `${nombreFinal ?? ''} ${apellidoFinal ?? ''}`.trim()],
+        ['DNI', dniNorm],
+        ['Actividad', tipoFinal === 'foto' ? null : actividadFinal],
+        ['Categoría', tipoFinal === 'foto' ? null : categoriaFinal],
+        ['Teléfono', telefonoFinal],
+        ['Email', email ? norm(email) : null]
+      ]
+    });
 
     return res.json({ ok: true, id: r.rows[0].id });
   } catch (e) {
