@@ -335,6 +335,7 @@ if (btnEspacios) {
 // ===============================
 const ALL_SECTIONS = [
   'socios','pendientes','pagos','gastos',
+  'finanzas', // ✅ NUEVO: Ingresos + Gastos en un solo botón del menú
   'noticias','notificaciones','cumples',
   'configuracion','reportes','acceso','tienda', // ✅ NUEVO: Tienda Online
   'espacios' // ✅ NUEVO: Espacios y Clases
@@ -381,7 +382,7 @@ function buildPermissions(role){
     // Escritura / ejecutar acciones (mutaciones)
     canWrite(section){
       if (r === 'admin') return true;
-      if (r === 'finanzas') return ['pagos','gastos','reportes'].includes(section);
+      if (r === 'finanzas') return ['pagos','gastos','finanzas','reportes'].includes(section);
       if (r === 'comunicacion') return ['noticias','notificaciones','cumples'].includes(section);
       // ✅ 'cumples' agregado: le permite cargar/editar actividades en la
       // Agenda (el botón "Nueva actividad" y el alta por click en el
@@ -474,6 +475,13 @@ if (urlStr.includes('/acceso/verificar')) {
     const container = document.getElementById('sectionContainer');
     if (!container) return;
 
+    // Ingresos y Gastos ahora viven adentro de "Finanzas" (pestañas). Si alguien
+    // pide 'pagos' o 'gastos' directo, se abre Finanzas en esa pestaña.
+    if (sectionName === 'pagos' || sectionName === 'gastos') {
+      window.__finTabPendiente = sectionName;
+      sectionName = 'finanzas';
+    }
+
 // Si veníamos de Control de acceso, apagamos cámara antes de cambiar de sección
 if (window.currentSection === 'acceso' && window.cleanupAccesoSection) {
   try { window.cleanupAccesoSection(); } catch {}
@@ -541,6 +549,9 @@ if (sectionName === 'informe-mensual' && window.initInformeMensualSection) { // 
 }
 if (sectionName === 'espacios' && window.initEspaciosSection) { // ✅ NUEVO
   await window.initEspaciosSection();
+}
+if (sectionName === 'finanzas' && window.initFinanzasSection) { // ✅ NUEVO
+  await window.initFinanzasSection();
 }
     } catch (e) {
       container.innerHTML = `<pre>Error: ${e.message}</pre>`;

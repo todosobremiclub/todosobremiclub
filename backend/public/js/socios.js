@@ -5189,13 +5189,11 @@ root.addEventListener('dblclick', (ev) => {
     // Guardamos el socio para que Pagos lo tome al cargar
     localStorage.setItem('pendingOpenPagoSocioId', String(socioId));
 
-    // Cambiamos a la sección Pagos usando el botón del menú
-    const btnPagos = document.querySelector('[data-section="pagos"]');
-
-    if (btnPagos) {
-      btnPagos.click();
+    // Abrimos Finanzas en la pestaña Ingresos (pagos.js toma el socio guardado arriba)
+    if (window.irAFinanzas) {
+      window.irAFinanzas('pagos');
     } else {
-      alert('No se encontró la sección Pagos.');
+      alert('No se encontró la sección Ingresos.');
     }
 
     return;
