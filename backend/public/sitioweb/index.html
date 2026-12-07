@@ -1,190 +1,495 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>TSMC · Todo Sobre Mi Club</title>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="TSMC: gestión de socios, cuotas, caja y carnet digital con QR para clubes de Argentina.">
+<link rel="icon" href="logo-tsmc.png">
+<title>TSMC · Todo Sobre Mi Club</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:ital,wght@1,700;1,800&family=JetBrains+Mono:wght@500&display=swap">
+<style>
+/* Concepto: planilla de partido. Rótulos de cancha en cursiva condensada, líneas de campo como trama, el producto mostrado en vivo (panel + carnet), no en capturas. */
+:root{
+  --bg:#f1f4fa; --surface:#ffffff; --ink:#07102e; --muted:#53607f; --line:#d6ddee;
+  --pitch:#0a35c9; --pitch-ink:#ffffff; --signal:#2f6bff; --signal-ink:#ffffff; --accent:#6aa2ff; --gray:#8b93a7;
+  --ok:#1f9d57; --warn:#d98a0b; --bad:#d6403a; --hero:#030b30; --hero-fg:#f1f4fa; --hero-line:rgba(241,244,250,.15);
+  --f-display:'Barlow Condensed','Arial Narrow',Impact,sans-serif; --f-body:'Barlow',system-ui,-apple-system,'Segoe UI',sans-serif; --f-mono:'JetBrains Mono',ui-monospace,Menlo,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#050a1c; --surface:#0c1531; --ink:#eef2ff; --muted:#9aa6c7; --line:#1d2a52;
+  --pitch:#4f8dff; --pitch-ink:#04122e; --signal:#2f6bff; --signal-ink:#ffffff; --accent:#6aa2ff; --gray:#8b93a7;
+  --ok:#3ccf82; --warn:#f0a93a; --bad:#ef6a64; --hero:#020619; --hero-fg:#eef2ff; --hero-line:rgba(238,242,255,.13); color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#050a1c; --surface:#0c1531; --ink:#eef2ff; --muted:#9aa6c7; --line:#1d2a52;
+  --pitch:#4f8dff; --pitch-ink:#04122e; --signal:#2f6bff; --signal-ink:#ffffff; --accent:#6aa2ff; --gray:#8b93a7;
+  --ok:#3ccf82; --warn:#f0a93a; --bad:#ef6a64; --hero:#020619; --hero-fg:#eef2ff; --hero-line:rgba(238,242,255,.13); color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:17px;line-height:1.55}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:30;background:var(--hero)}
+a{color:inherit}
+:focus-visible{outline:3px solid var(--signal);outline-offset:3px;border-radius:4px}
+.wrap{max-width:1180px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+h1,h2,h3{font-family:var(--f-display);font-style:italic;font-weight:800;text-transform:uppercase;line-height:.95;letter-spacing:.005em;margin:0;text-wrap:balance}
+.eyebrow{font-family:var(--f-mono);font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+.btn{display:inline-flex;align-items:center;gap:.5rem;font:600 16px/1 var(--f-body);padding:15px 22px;border-radius:6px;border:2px solid transparent;text-decoration:none;cursor:pointer;transition:transform .15s}
+.btn:hover{transform:translateY(-2px)}
+.btn-signal{background:var(--signal);color:var(--signal-ink)}
+.btn-ghost{border-color:var(--hero-line);color:var(--hero-fg);background:transparent}
+.btn-ink{background:var(--ink);color:var(--bg)}
+.btn-line{border-color:var(--line);background:var(--surface);color:var(--ink)}
 
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;500;700;800&display=swap" rel="stylesheet">
+/* header */
+header.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:20;background:var(--hero);color:var(--hero-fg);border-bottom:1px solid var(--hero-line)}
+header.top .wrap{display:flex;align-items:center;justify-content:space-between;gap:16px;padding-block:12px}
+.brand{display:flex;align-items:baseline;gap:10px;text-decoration:none}
+.brand b{font:italic 800 30px/1 var(--f-display);letter-spacing:.02em}
+.brand span{font:400 12px/1 var(--f-body);letter-spacing:.22em;text-transform:uppercase;opacity:.75}
+nav.links{display:flex;gap:22px;font-size:15px}
+nav.links a{text-decoration:none;opacity:.8}nav.links a:hover{opacity:1}
+header.top .btn{padding:11px 16px;font-size:15px}
 
-  <link rel="stylesheet" href="styles.css" />
+/* hero */
+.hero{background:radial-gradient(ellipse at 28% 10%,#0b32d6 0,#04123f 46%,var(--hero) 100%);color:var(--hero-fg);position:relative;overflow:hidden}
+.hero::before{content:"";position:absolute;inset:0;background:
+  radial-gradient(circle at 78% 52%,transparent 0 118px,var(--hero-line) 119px 121px,transparent 122px),
+  linear-gradient(90deg,transparent calc(78% - 1px),var(--hero-line) calc(78% - 1px) 78%,transparent 78%);pointer-events:none}
+.hero .wrap{position:relative;display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:40px;align-items:center;padding-block:72px 84px}
+.hero h1{font-size:clamp(46px,7.4vw,96px)}
+.hero h1 em{font-style:italic;color:var(--accent)}
+.hero p.lead{font-size:19px;max-width:34em;margin:22px 0 30px;color:color-mix(in srgb,var(--hero-fg) 82%,transparent)}
+.cta-row{display:flex;flex-wrap:wrap;gap:12px}
+.hero .facts{display:flex;flex-wrap:wrap;gap:8px 22px;margin:34px 0 0;padding:0;list-style:none;font-family:var(--f-mono);font-size:12.5px;letter-spacing:.06em;text-transform:uppercase;color:color-mix(in srgb,var(--hero-fg) 70%,transparent)}
+.hero .facts li::before{content:"■ ";color:var(--accent);font-size:9px;vertical-align:2px}
+
+/* mocks */
+.stage{position:relative;min-height:470px}
+.panel{position:absolute;left:0;top:18px;width:min(100%,520px);background:#fbfcfb;color:#061142;border-radius:10px;box-shadow:0 30px 60px rgba(0,0,0,.45);overflow:hidden;font-size:13px}
+.panel .bar{display:flex;gap:6px;padding:10px 12px;background:#e9eee9;border-bottom:1px solid #d3dad3}
+.panel .bar i{width:9px;height:9px;border-radius:50%;background:#bcc6bd}
+.panel .bar span{margin-left:8px;font-family:var(--f-mono);font-size:11px;color:#4b564e}
+.panel .body{display:grid;grid-template-columns:110px minmax(0,1fr)}
+.panel .side{background:#061142;color:#cfd8d1;padding:12px 10px;display:flex;flex-direction:column;gap:4px;font-size:12px}
+.panel .side div{padding:6px 8px;border-radius:4px}.panel .side .on{background:#0a35c9;color:#fff}
+.panel .main{padding:12px 14px}
+.panel .kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}
+.panel .kpis div{border:1px solid #d9dfd9;border-radius:6px;padding:8px}
+.panel .kpis small{display:block;font-size:10px;color:#56615a;text-transform:uppercase;letter-spacing:.06em}
+.panel .kpis b{font:800 22px/1.1 var(--f-display);font-style:italic}
+.panel table{width:100%;border-collapse:collapse;font-size:12px}
+.panel th{text-align:left;font-weight:600;color:#56615a;font-size:10.5px;text-transform:uppercase;letter-spacing:.05em;padding:4px 4px 6px}
+.panel td{padding:6px 4px;border-top:1px solid #e3e8e3}
+.pill{display:inline-block;padding:2px 8px;border-radius:99px;font-size:11px;font-weight:600}
+.pill.ok{background:#d9f3e4;color:#116a38}.pill.warn{background:#fdebc8;color:#8a5600}.pill.bad{background:#fbdad8;color:#9b1f1a}
+.example{font-family:var(--f-mono);font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:#7a857d;padding:6px 14px 10px}
+.phone{position:absolute;right:0;top:0;width:222px;background:#0a0d0b;border-radius:34px;padding:9px;box-shadow:0 34px 60px rgba(0,0,0,.55);border:1px solid #2a332d}
+.phone .scr{background:#f7f9f7;color:#061142;border-radius:26px;overflow:hidden;padding:18px 16px 18px;text-align:center}
+.phone .club{display:flex;align-items:center;gap:8px;text-align:left;margin-bottom:14px}
+.phone .club .crest{width:30px;height:30px;border-radius:50%;background:#0a35c9;color:#fff;display:grid;place-items:center;font:800 13px var(--f-display);font-style:italic}
+.phone .club b{font:800 17px/1 var(--f-display);font-style:italic;text-transform:uppercase}
+.phone .club small{display:block;font-size:10px;color:#56615a}
+.phone .avatar{width:64px;height:64px;border-radius:50%;background:#dfe6e0;margin:0 auto 8px;display:grid;place-items:center;font:800 22px var(--f-display);font-style:italic;color:#0a35c9}
+.phone h4{margin:0;font:800 20px/1 var(--f-display);font-style:italic;text-transform:uppercase}
+.phone .meta{font-size:11px;color:#56615a;margin:4px 0 10px}
+.phone canvas{width:132px;height:132px;image-rendering:pixelated;margin:6px auto 4px;display:block}
+.phone .ttl{font-family:var(--f-mono);font-size:10px;color:#56615a;letter-spacing:.04em}
+
+section{padding-block:84px}
+.sec-head{max-width:760px;margin-bottom:44px}
+.sec-head h2{font-size:clamp(38px,5.4vw,66px);margin-top:12px}
+.sec-head p{color:var(--muted);font-size:18px;margin:16px 0 0;max-width:36em}
+
+/* tabs: panel web */
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:20px}
+.tab{font:600 15px/1 var(--f-body);padding:12px 18px;border-radius:99px;border:1.5px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer}
+.tab[aria-selected="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.tabpanel{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:36px;align-items:center;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:32px}
+.tabpanel[hidden]{display:none}
+.tabpanel h3{font-size:clamp(30px,3.6vw,44px);margin-bottom:14px}
+.tabpanel p{color:var(--muted);margin:0 0 16px}
+.tabpanel ul{margin:0;padding:0;list-style:none;display:grid;gap:10px}
+.tabpanel li{padding-left:26px;position:relative}
+.tabpanel li::before{content:"";position:absolute;left:0;top:.5em;width:14px;height:3px;background:var(--pitch)}
+.viz{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--bg);min-width:0}
+.viz .row{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 14px;border-top:1px solid var(--line);font-size:15px}
+.viz .row:first-child{border-top:0}
+.viz .row small{color:var(--muted)}
+.viz .hd{font-family:var(--f-mono);font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);background:var(--surface)}
+.bars{display:flex;align-items:flex-end;gap:8px;height:150px;padding:18px 16px 0}
+.bars div{flex:1;background:var(--pitch);border-radius:3px 3px 0 0;position:relative;min-width:0}
+.bars div.g{background:var(--gray)}
+.bars span{position:absolute;bottom:-20px;left:50%;transform:translateX(-50%);font:11px var(--f-mono);color:var(--muted)}
+.bars+.legend{padding:28px 16px 14px;display:flex;gap:18px;font-size:13px;color:var(--muted);flex-wrap:wrap}
+.legend i{display:inline-block;width:10px;height:10px;margin-right:6px;background:var(--pitch)}.legend i.g{background:var(--gray)}
+
+/* modulos */
+.mods{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.mod{background:var(--surface);padding:24px;min-width:0}
+.mod h3{font-size:26px;margin-bottom:8px}
+.mod p{margin:0;color:var(--muted);font-size:15.5px}
+.mod .tag{display:inline-block;margin-top:12px;font:11px var(--f-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--pitch)}
+
+/* app */
+.app-band{background:radial-gradient(ellipse at 80% 20%,#0b32d6 0,#04123f 50%,var(--hero) 100%);color:var(--hero-fg)}
+.app-band .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:48px;align-items:center}
+.app-band .sec-head p{color:color-mix(in srgb,var(--hero-fg) 75%,transparent)}
+.app-band .eyebrow{color:color-mix(in srgb,var(--hero-fg) 60%,transparent)}
+.checks{list-style:none;padding:0;margin:0 0 30px;display:grid;gap:12px}
+.checks li{display:grid;grid-template-columns:26px 1fr;gap:10px}
+.checks li::before{content:"✓";color:var(--accent);font-weight:700}
+.stores{display:flex;flex-wrap:wrap;gap:12px}
+.fan{display:flex;justify-content:center;position:relative;min-height:420px}
+.fan .phone{position:relative;right:auto;top:auto}
+.fan .phone.b{margin-left:-46px;margin-top:46px}
+.phone .list{text-align:left;font-size:12px;display:grid;gap:8px;margin-top:6px}
+.phone .list div{border:1px solid #dfe6e0;border-radius:8px;padding:8px 10px}
+.phone .list b{display:block;font-size:12.5px}
+.phone .list small{color:#56615a}
+.phone .tt{font:800 18px/1 var(--f-display);font-style:italic;text-transform:uppercase;text-align:left;margin-bottom:10px}
+
+/* pasos */
+.steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;counter-reset:s}
+.step{border-top:4px solid var(--ink);padding-top:16px}
+.step::before{counter-increment:s;content:"Paso " counter(s);font:12px var(--f-mono);letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+.step h3{font-size:32px;margin:8px 0 10px}
+.step p{margin:0;color:var(--muted)}
+
+/* seguridad */
+.sec2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:28px;min-width:0}
+.card h3{font-size:30px;margin-bottom:10px}
+.card p{margin:0;color:var(--muted)}
+.big{font:800 64px/1 var(--f-display);font-style:italic;color:var(--pitch);display:block;margin-bottom:6px}
+
+/* faq */
+details{border-top:1px solid var(--line);padding:18px 0}
+details:last-of-type{border-bottom:1px solid var(--line)}
+summary{cursor:pointer;font:600 19px/1.3 var(--f-body);list-style:none;display:flex;justify-content:space-between;gap:16px}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"+";font-family:var(--f-mono);font-size:22px;line-height:1}
+details[open] summary::after{content:"–"}
+details p{margin:12px 0 0;color:var(--muted);max-width:44em}
+
+/* contacto */
+.contact{background:var(--pitch);color:var(--pitch-ink)}
+.contact .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:48px;align-items:start}
+.contact h2{font-size:clamp(40px,6vw,76px)}
+.contact p{font-size:18px;margin:16px 0 22px;max-width:30em}
+.contact .eyebrow{color:inherit;opacity:.75}
+.way{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:8px 0}
+.way code{font:500 15px var(--f-mono);background:rgba(0,0,0,.18);padding:8px 12px;border-radius:6px;user-select:all}
+.way button,.way a{font:600 14px var(--f-body);padding:9px 14px;border-radius:6px;border:0;cursor:pointer;background:var(--pitch-ink);color:var(--pitch);text-decoration:none}
+form.req{background:var(--surface);color:var(--ink);border-radius:14px;padding:26px;display:grid;gap:14px}
+form.req h3{font-size:30px}
+form.req label{display:grid;gap:6px;font-weight:600;font-size:14px}
+form.req input,form.req select{font:400 16px var(--f-body);padding:12px 12px;border-radius:6px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);width:100%}
+form.req .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+form.req .out{font:13px/1.5 var(--f-mono);background:var(--bg);border:1px dashed var(--line);border-radius:8px;padding:12px;white-space:pre-wrap;color:var(--muted)}
+form.req .note{font-size:13px;color:var(--muted);min-height:1.2em}
+footer{padding-block:34px;color:var(--muted);font-size:14px}
+footer .wrap{display:flex;flex-wrap:wrap;gap:12px 28px;justify-content:space-between;align-items:center}
+footer a{text-underline-offset:3px}
+
+.reveal{animation:rise .7s both}
+@keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.reveal{animation:none}.btn{transition:none}}
+@media (max-width:920px){
+  nav.links{display:none}
+  .hero .wrap,.app-band .wrap,.contact .wrap,.tabpanel,.sec2{grid-template-columns:minmax(0,1fr)}
+  .steps{grid-template-columns:minmax(0,1fr)}
+  .stage{min-height:0;display:grid;gap:22px;justify-items:center}
+  .panel,.phone{position:relative;inset:auto;right:auto;top:auto;left:auto}
+  .panel{width:100%}
+  .hero .wrap{padding-block:48px 56px}
+  section{padding-block:60px}
+}
+@media (max-width:520px){
+  .panel .body{grid-template-columns:minmax(0,1fr)}.panel .side{display:none}
+  .brand span{display:none}
+  .fan .phone.b{display:none}
+  form.req .two{grid-template-columns:1fr}
+  .tabpanel{padding:20px}
+}
+</style>
+<style>body{margin:0}</style>
 </head>
-
 <body>
-
-  <canvas id="bg-canvas" aria-hidden="true"></canvas>
-
-  <!-- HEADER -->
-  <header class="header">
-    <div class="brand">
-      <img src="logo-tsmc.png" alt="TSMC logo">
-      <span>Todo Sobre Mi Club</span>
-    </div>
-
-    <div class="header-actions">
-      <a
-        href="https://www.instagram.com/todosobremiclub/?hl=es"
-        target="_blank"
-        rel="noopener"
-        class="ig-icon"
-        aria-label="Instagram Todo Sobre Mi Club"
-      >
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M7 2h10a5 5 0 0 1 5 5v10a5 5 0 0 1-5 5H7a5 5 0 0 1-5-5V7a5 5 0 0 1 5-5zm5 5a5 5 0 1 0 0 10 5 5 0 0 0 0-10zm6-1.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/>
-        </svg>
-      </a>
-
-      <button class="btn-outline" data-open-form>
-        Solicitá tu instancia de prueba
-      </button>
-    </div>
-  </header>
-
-  <main class="wrapper">
-
-    <!-- HERO = CARRUSEL -->
-    <section class="hero hero-carousel">
-
-      <button class="hero-nav prev" type="button">‹</button>
-      <button class="hero-nav next" type="button">›</button>
-
-      <div class="hero-track">
-
-        <!-- ===== SLIDE 1 ===== -->
-        <article class="hero-slide">
-          <div class="hero-split">
-            <div class="hero-text">
-              <h1>
-                <strong>TSMC</strong><br>
-                Llevá tu club<br>
-                <span>a otro nivel</span>
-              </h1>
-
-              <p class="hero-list">
-                Gestión de Socios · Control de cuotas y morosidad ·
-                Carnet digital con QR · Recibos automáticos ·
-                Ingresos y gastos por responsable ·
-                Reportes claros en tiempo real
-              </p>
-
-              <button class="btn" data-open-form>Solicitá tu instancia de prueba</button>
-            </div>
-
-            <div class="hero-mockup">
-              <div class="mockups">
-                <div class="laptop">
-                  <div class="laptop-top"><div class="laptop-camera"></div></div>
-                  <div class="laptop-screen">
-                    <img src="img/app-preview.png" alt="">
-                  </div>
-                  <div class="laptop-base"></div>
-                </div>
-
-                <div class="phone">
-                  <div class="phone-notch"></div>
-                  <div class="phone-screen">
-                    <img src="img/socio-preview.jpeg" alt="">
-                  </div>
-                  <div class="phone-btn"></div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </article>
-
-        <!-- ===== SLIDE 2 ===== -->
-        <article class="hero-slide">
-          <div class="hero-split">
-            <div class="hero-text">
-              <h1>Módulo<br><span>Gestión Web del Club</span></h1>
-              <p class="hero-list">Toda la información del club en un solo lugar.</p>
-              <button class="btn" data-open-form>Solicitá tu instancia de prueba</button>
-            </div>
-
-            <div class="hero-mockup">
-              <div class="laptop laptop-gestion">
-                <div class="laptop-top"><div class="laptop-camera"></div></div>
-                <div class="laptop-screen">
-                  <div class="gestion-grid">
-                    <img src="img/Gestion1.png">
-                    <img src="img/Gestion2.png">
-                    <img src="img/Gestion3.png">
-                    <img src="img/Gestion4.png">
-                  </div>
-                </div>
-                <div class="laptop-base"></div>
-              </div>
-            </div>
-          </div>
-        </article>
-<!-- ===== SLIDE 3 (APP – limpio y balanceado) ===== -->
-<article class="hero-slide">
-  <div class="hero-split">
-
-    <div class="hero-text">
-      <h1>
-        App del Club<br>
-        <span>en tu celular</span>
-      </h1>
-
-      <p class="hero-list">
-        Toda la información de tu club a la palma de la mano
-      </p>
-
-      <button class="btn" data-open-form>
-        Solicitá tu instancia de prueba
-      </button>
-    </div>
-
-    <div class="hero-mockup">
-      <div class="app-mockup app-mockup-dual">
-
-        <div class="app-phone">
-          <img src="img/App1.jpeg" alt="App del Club - Credencial digital">
-        </div>
-
-        <div class="app-phone">
-          <img src="img/App4.jpeg" alt="App del Club - Información del socio">
-        </div>
-
-      </div>
-    </div>
-
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="#inicio" aria-label="Todo Sobre Mi Club, inicio"><b>TSMC</b><span>Todo Sobre Mi Club</span></a>
+    <nav class="links" aria-label="Secciones">
+      <a href="#panel">Panel del club</a><a href="#app">App del socio</a><a href="#modulos">Módulos</a><a href="#arranque">Cómo se empieza</a><a href="#faq">Preguntas</a>
+    </nav>
+    <a class="btn btn-signal" href="#prueba">Pedí tu prueba</a>
   </div>
-</article>
+</header>
 
-
+<main id="inicio">
+<div class="hero">
+  <div class="wrap">
+    <div class="reveal">
+      <p class="eyebrow" style="color:color-mix(in srgb,var(--hero-fg) 65%,transparent)">Gestión de clubes · Argentina</p>
+      <h1 style="margin-top:14px">Tu club, en orden.<br><em>Y en el celular</em> de cada socio.</h1>
+      <p class="lead">Un panel para administrar socios, cuotas y caja, y una app para que cada socio tenga su carnet con QR, sus recibos y las novedades del club. Sin planillas sueltas ni grupos de WhatsApp para cobrar.</p>
+      <div class="cta-row">
+        <a class="btn btn-signal" href="#prueba">Solicitá tu instancia de prueba</a>
+        <a class="btn btn-ghost" href="#panel">Ver cómo funciona</a>
       </div>
+      <ul class="facts"><li>Cuotas y morosidad</li><li>Carnet con QR</li><li>Recibos automáticos</li><li>Android y iPhone</li></ul>
+    </div>
 
-      <div class="hero-dots">
-        <button class="dot active"></button>
-        <button class="dot"></button>
-        <button class="dot"></button>
+    <div class="stage reveal" aria-label="Ejemplo del panel y de la app">
+      <div class="panel">
+        <div class="bar"><i></i><i></i><i></i><span>panel · Socios</span></div>
+        <div class="body">
+          <div class="side"><div class="on">Socios</div><div>Cuotas</div><div>Ingresos</div><div>Gastos</div><div>Agenda</div><div>Tienda</div></div>
+          <div class="main">
+            <div class="kpis"><div><small>Activos</small><b>412</b></div><div><small>Al día</small><b>338</b></div><div><small>Con deuda</small><b>74</b></div></div>
+            <table>
+              <thead><tr><th>Socio</th><th>Actividad</th><th>Estado</th></tr></thead>
+              <tbody>
+                <tr><td>Lucía Benítez</td><td>Hockey</td><td><span class="pill ok">Al día</span></td></tr>
+                <tr><td>Tomás Aguirre</td><td>Fútbol</td><td><span class="pill bad">Impago</span></td></tr>
+                <tr><td>Marina Sosa</td><td>Natación</td><td><span class="pill warn">Parcial</span></td></tr>
+                <tr><td>Bruno Ledesma</td><td>Fútbol</td><td><span class="pill ok">Al día</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="example">Datos de ejemplo</div>
       </div>
-    </section>
-
-  </main>
-
-  <!-- MODAL -->
-  <div class="modal-overlay" id="demo-modal">
-    <div class="modal-card">
-      <button class="modal-close">×</button>
-      <h2>Solicitá tu instancia de prueba</h2>
-      <form id="demo-form">
-        <input type="text" name="nombre" placeholder="Nombre y Apellido" required>
-        <input type="text" name="club" placeholder="Nombre del Club" required>
-        <input type="number" name="socios" placeholder="Cantidad aproximada de socios" required>
-        <input type="tel" name="telefono" placeholder="Teléfono de contacto" required>
-        <button class="btn">Enviar solicitud</button>
-      </form>
+      <div class="phone">
+        <div class="scr">
+          <div class="club"><div class="crest">CD</div><div><b>Club Ejemplo</b><small>Carnet digital</small></div></div>
+          <div class="avatar">LB</div>
+          <h4>Lucía Benítez</h4>
+          <div class="meta">Socia Nº 0482 · Hockey</div>
+          <canvas class="qr" width="33" height="33" aria-label="Código QR de ejemplo"></canvas>
+          <div class="ttl">QR vigente · se renueva solo</div>
+        </div>
+      </div>
     </div>
   </div>
+</div>
 
-  <script src="bg.js"></script>
-  <script src="form.js"></script>
-  <script src="carousel.js"></script>
+<section id="panel">
+  <div class="wrap">
+    <div class="sec-head">
+      <p class="eyebrow">Panel web del club</p>
+      <h2>Lo que hoy hacés en tres planillas, en un solo lugar</h2>
+      <p>Elegí qué querés resolver y mirá cómo queda en pantalla.</p>
+    </div>
+    <div class="tabs" role="tablist" aria-label="Funciones del panel">
+      <button class="tab" role="tab" id="t1" aria-selected="true" aria-controls="p1">Cuotas y morosidad</button>
+      <button class="tab" role="tab" id="t2" aria-selected="false" aria-controls="p2">Ingresos y gastos</button>
+      <button class="tab" role="tab" id="t3" aria-selected="false" aria-controls="p3">Avisos a socios</button>
+    </div>
+
+    <div class="tabpanel" role="tabpanel" id="p1" aria-labelledby="t1">
+      <div>
+        <h3>Quién pagó y quién debe, sin preguntar</h3>
+        <p>Cada socio muestra su estado al instante: al día, pago parcial o impago. Registrás el cobro con doble click y el recibo sale solo.</p>
+        <ul><li>Cuotas por actividad, plan familiar y becas</li><li>Pagos parciales y excepciones por socio</li><li>Recibos automáticos, listos para enviar</li></ul>
+      </div>
+      <div class="viz" aria-label="Ejemplo de estado de cuotas">
+        <div class="row hd"><span>Socio</span><span>Última cuota</span><span>Estado</span></div>
+        <div class="row"><span>Lucía Benítez</span><small>Octubre</small><span class="pill ok">Al día</span></div>
+        <div class="row"><span>Tomás Aguirre</span><small>Agosto</small><span class="pill bad">Impago</span></div>
+        <div class="row"><span>Marina Sosa</span><small>Octubre · $12.000 de $20.000</small><span class="pill warn">Parcial</span></div>
+        <div class="row"><span>Familia Ledesma (3)</span><small>Octubre</small><span class="pill ok">Al día</span></div>
+      </div>
+    </div>
+
+    <div class="tabpanel" role="tabpanel" id="p2" aria-labelledby="t2" hidden>
+      <div>
+        <h3>Cada peso, con su responsable</h3>
+        <p>Cargás ingresos y gastos por responsable y ves el mes completo de un vistazo. Tu comisión rinde cuentas sin armar un Excel antes de cada reunión.</p>
+        <ul><li>Gastos agrupados por mes y categoría</li><li>Ingresos por cuota, tienda y eventos</li><li>Informe mensual para compartir con la comisión</li></ul>
+      </div>
+      <div class="viz" aria-label="Ejemplo de ingresos y gastos por mes">
+        <div class="bars" role="img" aria-label="Ingresos y gastos de seis meses, valores de ejemplo">
+          <div style="height:62%"><span>May</span></div><div class="g" style="height:48%"></div>
+          <div style="height:70%"><span>Jun</span></div><div class="g" style="height:52%"></div>
+          <div style="height:66%"><span>Jul</span></div><div class="g" style="height:58%"></div>
+          <div style="height:82%"><span>Ago</span></div><div class="g" style="height:55%"></div>
+          <div style="height:90%"><span>Sep</span></div><div class="g" style="height:60%"></div>
+          <div style="height:96%"><span>Oct</span></div><div class="g" style="height:57%"></div>
+        </div>
+        <div class="legend"><span><i></i>Ingresos</span><span><i class="g"></i>Gastos</span><span>Valores de ejemplo</span></div>
+      </div>
+    </div>
+
+    <div class="tabpanel" role="tabpanel" id="p3" aria-labelledby="t3" hidden>
+      <div>
+        <h3>Avisá solo a quien corresponde</h3>
+        <p>Mandás una notificación a todo el club o la segmentás por actividad, categoría, año de nacimiento o falta de pago. Le llega al celular del socio, con la app cerrada.</p>
+        <ul><li>Notificaciones push desde el panel</li><li>Aviso automático al publicar una noticia</li><li>WhatsApp como canal opcional</li></ul>
+      </div>
+      <div class="viz" aria-label="Ejemplo de segmentación de avisos">
+        <div class="row hd"><span>Aviso</span><span>Destino</span><span>Estado</span></div>
+        <div class="row"><span>Entrenamiento suspendido</span><small>Hockey · Sub 14</small><span class="pill ok">Enviado</span></div>
+        <div class="row"><span>Cuota de octubre</span><small>Falta de pago</small><span class="pill ok">Enviado</span></div>
+        <div class="row"><span>Nueva noticia: fixture</span><small>Todo el club</small><span class="pill warn">Programado</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="app-band" id="app">
+  <div class="wrap">
+    <div>
+      <div class="sec-head" style="margin-bottom:26px">
+        <p class="eyebrow">App del socio · Android y iPhone</p>
+        <h2>El club en la palma de la mano</h2>
+        <p>Los socios entran con su número y DNI. Sin usuarios ni contraseñas para recordar.</p>
+      </div>
+      <ul class="checks">
+        <li>Carnet digital con QR para entrar a la sede o al entrenamiento</li>
+        <li>Recibos y estado de cuenta siempre a mano</li>
+        <li>Noticias, cumpleaños y avisos del club</li>
+        <li>Pagos online con Mercado Pago y compras en la tienda del club</li>
+        <li>Varios hijos o familiares: cambiás de socio sin salir de la app</li>
+      </ul>
+      <div class="stores">
+        <a class="btn btn-signal" href="https://apps.apple.com/ar/app/todo-sobre-mi-club/id6766353290">Descargar para iPhone</a>
+        <a class="btn btn-ghost" href="https://play.google.com/store/apps/details?id=com.todosobremiclub.app">Descargar para Android</a>
+      </div>
+    </div>
+    <div class="fan" aria-label="Pantallas de ejemplo de la app">
+      <div class="phone"><div class="scr">
+        <div class="tt">Mis recibos</div>
+        <div class="list"><div><b>Cuota octubre</b><small>Pagada · Mercado Pago</small></div><div><b>Cuota septiembre</b><small>Pagada · Transferencia</small></div><div><b>Remera oficial</b><small>Tienda del club</small></div></div>
+      </div></div>
+      <div class="phone b"><div class="scr">
+        <div class="tt">Novedades</div>
+        <div class="list"><div><b>Fixture del fin de semana</b><small>Hace 2 horas</small></div><div><b>Cumple hoy: Bruno L.</b><small>Feliz cumple</small></div><div><b>Reunión de comisión</b><small>Jueves 21 h</small></div></div>
+      </div></div>
+    </div>
+  </div>
+</section>
+
+<section id="modulos">
+  <div class="wrap">
+    <div class="sec-head">
+      <p class="eyebrow">Módulos</p>
+      <h2>Todo lo que un club necesita, y nada que sobre</h2>
+    </div>
+    <div class="mods">
+      <div class="mod"><h3>Socios</h3><p>Fichas completas, categorías por edad, grupo familiar y socios relacionados entre sí.</p></div>
+      <div class="mod"><h3>Cuotas</h3><p>Planes por actividad, becas, excepciones, pagos parciales y control de morosidad.</p></div>
+      <div class="mod"><h3>Carnet y acceso</h3><p>Credencial digital con QR y control de acceso en la puerta desde el celular.</p></div>
+      <div class="mod"><h3>Asistencias</h3><p>Planilla de asistencia con fotos para que el profe tome lista en segundos.</p></div>
+      <div class="mod"><h3>Agenda y clases</h3><p>Espacios, turnos y clases con vista semanal y repetición.</p></div>
+      <div class="mod"><h3>Caja</h3><p>Ingresos y gastos por responsable, con informe mensual.</p></div>
+      <div class="mod"><h3>Tienda online</h3><p>Productos con talles, carrito y venta manual en el mostrador.</p><span class="tag">Opcional</span></div>
+      <div class="mod"><h3>Cobros online</h3><p>Mercado Pago y transferencia, con el monto validado en el servidor.</p><span class="tag">Por club</span></div>
+      <div class="mod"><h3>WhatsApp</h3><p>Bienvenida y avisos por WhatsApp, con cupo mensual configurable.</p><span class="tag">Opcional</span></div>
+    </div>
+  </div>
+</section>
+
+<section style="background:var(--surface)">
+  <div class="wrap">
+    <div class="sec-head">
+      <p class="eyebrow">Datos del club, bien cuidados</p>
+      <h2>Cada club ve solo lo suyo</h2>
+    </div>
+    <div class="sec2">
+      <div class="card"><span class="big">5 min</span><h3>QR que vence</h3><p>El código del carnet está firmado y se renueva cada pocos minutos. Una captura de pantalla vieja no abre la puerta.</p></div>
+      <div class="card"><span class="big">1 club</span><h3>Datos aislados</h3><p>Los datos de cada club están separados de los demás. Los cobros y las cuotas se validan del lado del servidor, no en el celular.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="arranque">
+  <div class="wrap">
+    <div class="sec-head">
+      <p class="eyebrow">Cómo se empieza</p>
+      <h2>De la prueba a tus socios con la app</h2>
+    </div>
+    <div class="steps">
+      <div class="step"><h3>Pedís la prueba</h3><p>Nos contás el nombre del club, la ciudad y cuántos socios tienen. Te armamos una instancia para que la recorras.</p></div>
+      <div class="step"><h3>Cargamos tu club</h3><p>Actividades, categorías y cuotas. Podés importar tus socios y revisar todo antes de avisarle a nadie.</p></div>
+      <div class="step"><h3>Los socios la descargan</h3><p>Les mandás la bienvenida por mail o WhatsApp con el acceso a la app. Entran con número de socio y DNI.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="faq" style="padding-top:0">
+  <div class="wrap" style="max-width:860px">
+    <div class="sec-head"><p class="eyebrow">Preguntas frecuentes</p><h2>Lo que nos preguntan los clubes</h2></div>
+    <details><summary>¿Mis socios tienen que crearse un usuario?</summary><p>No. Ingresan con su número de socio y su DNI. Si un socio tiene familiares en el club, puede cambiar entre ellos dentro de la app.</p></details>
+    <details><summary>¿Funciona en Android y en iPhone?</summary><p>Sí. La app está en Google Play y en la App Store. El panel de administración se usa desde cualquier navegador.</p></details>
+    <details><summary>¿Puedo cobrar las cuotas online?</summary><p>Sí, con Mercado Pago o transferencia, según lo que habilite cada club. También podés registrar pagos en efectivo desde el panel.</p></details>
+    <details><summary>¿Cuánto cuesta?</summary><p>Depende del tamaño del club y de los módulos que uses. Pedí la prueba y te pasamos una propuesta a medida.</p></details>
+    <details><summary>¿Quién puede ver los datos de mis socios?</summary><p>Solo las personas del club que vos habilites. Cada club tiene sus datos separados de los demás.</p></details>
+  </div>
+</section>
+
+<section class="contact" id="prueba">
+  <div class="wrap">
+    <div>
+      <p class="eyebrow">Instancia de prueba</p>
+      <h2 style="margin-top:12px">Probalo con tu club</h2>
+      <p>Dejanos los datos de tu club y te escribimos para coordinar una reunión virtual de 30 minutos. También podés contactarnos directamente.</p>
+      <div class="way"><code id="mail">todosobremiclub@gmail.com</code><button type="button" data-copy="#mail">Copiar</button></div>
+      <div class="way"><a href="https://www.instagram.com/todosobremiclub/">Escribinos por Instagram</a></div>
+    </div>
+    <form class="req" id="req" autocomplete="on">
+      <h3>Contanos de tu club</h3>
+      <label for="f-nombre">Nombre y apellido<input id="f-nombre" name="nombre" autocomplete="name" required></label>
+      <label for="f-club">Nombre del club<input id="f-club" name="club" placeholder="Club Atlético Ejemplo" required></label>
+      <div class="two">
+        <label for="f-socios">Cantidad de socios<input id="f-socios" name="socios" type="number" min="1" inputmode="numeric" placeholder="300" required></label>
+        <label for="f-ciudad">Ciudad y provincia<input id="f-ciudad" name="ciudad" placeholder="Rosario, Santa Fe" required></label>
+      </div>
+      <label for="f-tel">Teléfono de contacto<input id="f-tel" name="telefono" type="tel" autocomplete="tel" required></label>
+      <button class="btn btn-ink" type="submit" id="send">Enviar solicitud</button>
+      <div class="note" id="note" role="status" aria-live="polite"></div>
+    </form>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span><strong>TSMC · Todo Sobre Mi Club</strong>. Gestión para clubes de Argentina.</span>
+    <span><a href="https://www.instagram.com/todosobremiclub/">Instagram</a> · todosobremiclub@gmail.com</span>
+  </div>
+</footer>
+
+<script>
+(function(){
+  // QR de ejemplo (dibujo decorativo, no codifica datos)
+  var c=document.querySelector('canvas.qr'); if(c){
+    var n=33,x=c.getContext('2d'); x.fillStyle='#fff'; x.fillRect(0,0,n,n); x.fillStyle='#061142';
+    var s=7;function r(){s=(s*1103515245+12345)&0x7fffffff;return s/0x7fffffff}
+    function finder(ox,oy){for(var i=0;i<7;i++)for(var j=0;j<7;j++){var e=i==0||j==0||i==6||j==6,m=i>=2&&i<=4&&j>=2&&j<=4;if(e||m)x.fillRect(ox+i,oy+j,1,1)}}
+    for(var i=0;i<n;i++)for(var j=0;j<n;j++){var f=(i<8&&j<8)||(i>n-9&&j<8)||(i<8&&j>n-9);if(!f&&r()>.52)x.fillRect(i,j,1,1)}
+    finder(0,0);finder(n-7,0);finder(0,n-7);
+  }
+  // pestañas
+  var tabs=[].slice.call(document.querySelectorAll('.tab'));
+  function sel(t){tabs.forEach(function(b){var on=b===t;b.setAttribute('aria-selected',on);b.tabIndex=on?0:-1;document.getElementById(b.getAttribute('aria-controls')).hidden=!on})}
+  tabs.forEach(function(b,i){b.addEventListener('click',function(){sel(b)});b.addEventListener('keydown',function(e){var k={ArrowRight:1,ArrowLeft:-1}[e.key];if(k){var t=tabs[(i+k+tabs.length)%tabs.length];sel(t);t.focus()}})});
+  sel(tabs[0]);
+  // copiar
+  function copy(text,note){
+    function fb(){var ta=document.createElement('textarea');ta.value=text;document.body.appendChild(ta);ta.select();try{document.execCommand('copy');note&&(note.textContent='Mensaje copiado. Pegalo en un mail o en Instagram.')}catch(e){note&&(note.textContent='Seleccioná el texto de arriba y copialo.')}ta.remove()}
+    if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(text).then(function(){note&&(note.textContent='Mensaje copiado. Pegalo en un mail o en Instagram.')},fb)}else fb();
+  }
+  document.querySelectorAll('[data-copy]').forEach(function(b){b.addEventListener('click',function(){var el=document.querySelector(b.dataset.copy);copy(el.textContent,null);var o=b.textContent;b.textContent='Copiado';setTimeout(function(){b.textContent=o},1500)})});
+  // formulario real: mismo endpoint que el sitio anterior
+  var f=document.getElementById('req'),note=document.getElementById('note'),btn=document.getElementById('send');
+  f.addEventListener('submit',function(e){
+    e.preventDefault(); btn.disabled=true; note.textContent='Enviando…';
+    var v=function(n){return f.elements[n].value.trim()};
+    var data={nombre:v('nombre'),club:v('club')+' ('+v('ciudad')+')',socios:v('socios'),telefono:v('telefono')};
+    fetch('/api/demo-request',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
+    .then(function(r){if(!r.ok)throw new Error(r.status);f.innerHTML='<h3>Solicitud enviada</h3><p style="margin:0">Gracias. Nos vamos a contactar a la brevedad.</p>'})
+    .catch(function(){btn.disabled=false;note.textContent='No pudimos enviar la solicitud. Probá de nuevo o escribinos a todosobremiclub@gmail.com.'});
+  });
+})();
+</script>
 
 </body>
 </html>
