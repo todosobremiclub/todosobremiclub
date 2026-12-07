@@ -1,0 +1,86 @@
+/* ==========================================================================
+   Panel del club: ajustes para celular y tablet.
+   Se carga al final de club.html, así que pisa los estilos de cada sección.
+   ========================================================================== */
+img, video, canvas { max-width: 100%; }
+
+@media (max-width: 900px) {
+  html, body { max-width: 100%; overflow-x: hidden; }
+  .content { padding: 8px; }
+
+  /* Encabezado: los botones bajan de renglón en vez de salirse de la pantalla */
+  .header-wrapper { padding: 10px 10px 6px; border-radius: 14px; }
+  .topbar-left { width: 100%; }
+  .topbar-titles { min-width: 0; }
+  .club-name { font-size: 17px; overflow-wrap: anywhere; }
+  .topbar-right { flex-wrap: wrap; gap: 6px; width: 100%; }
+  .topbar-right .navbtn--top { white-space: nowrap; }
+  .topbar-right .club-select { max-width: 100%; min-width: 0; }
+
+  /* Menú de módulos: una sola fila que se desliza con el dedo */
+  .topnav__center {
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding: 6px 4px;
+    margin: 0 -2px;
+  }
+  .topnav__center::-webkit-scrollbar { display: none; }
+  .topnav__center .navbtn--top { flex: 0 0 auto; padding: 9px 13px; font-size: 13px; }
+
+  /* Tarjetas: menos aire y sin cajas dentro de cajas */
+  .card, section[class^="section-"], section.section { padding: 10px; border-radius: 12px; }
+  .card { margin-top: 10px; }
+  .card > section[class^="section-"], .card > section.section { border-left-width: 3px; margin-bottom: 0; }
+
+  /* Tablas: se deslizan dentro de su caja, la página no se mueve */
+  .table-wrapper, .section-socios .table-wrapper {
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch;
+    max-width: 100%;
+  }
+  .table-wrapper table { min-width: max-content; }
+
+  /* Formularios */
+  input, select, textarea { max-width: 100%; font-size: 16px; }  /* 16px evita el zoom automático de iPhone */
+  .row { align-items: stretch; }
+  .row > * { min-width: 0; }
+
+  /* Ventanas emergentes a pantalla casi completa */
+  .modal { align-items: flex-end; }
+  .modal-content {
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: 92vh !important;
+    overflow-y: auto;
+    border-radius: 16px 16px 0 0;
+    padding: 12px;
+  }
+
+
+  /* Reportes: las tarjetas y sus encabezados se achican al ancho de la pantalla */
+  .reportes-grid > *, .reportes-detail-grid > *, .report-card { min-width: 0; max-width: 100%; }
+  .report-card .card-header { flex-wrap: wrap; }
+  .report-card .card-title { min-width: 0; overflow-wrap: anywhere; }
+  .report-card [class*="toolbar"] { flex-wrap: wrap; }
+  .report-card .small-table, .report-card .table-wrap, .report-card [class*="table"] { max-width: 100%; overflow-x: auto; }
+
+  /* Recursos: las pestañas se deslizan en vez de agrandar la página */
+  .esp-tabs { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; }
+  .esp-tabs::-webkit-scrollbar { display: none; }
+  .esp-tab { flex: 0 0 auto; white-space: nowrap; }
+
+  /* Calendario de Agenda */
+  .fc .fc-toolbar { flex-wrap: wrap; gap: 8px; }
+  .fc .fc-toolbar-title { font-size: 1.1rem; }
+}
+
+@media (max-width: 520px) {
+  .logo { width: 44px; height: 44px; }
+  .topbar-right .badge { order: 5; }
+  h2 { font-size: 20px; }
+  h3 { font-size: 17px; }
+}
