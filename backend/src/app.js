@@ -227,5 +227,15 @@ const CHEQUEO_INFORME_MENSUAL_MS = 60 * 60 * 1000; // cada 1 hora
 procesarInformesMensuales();
 setInterval(procesarInformesMensuales, CHEQUEO_INFORME_MENSUAL_MS);
 
+// ✅ NUEVO: aviso automático de cumpleaños. Cada 10 minutos revisa si ya es la hora
+// (CUMPLES_AVISO_HORA, por defecto 9 hs de Argentina) y, si hay socios que cumplen
+// años hoy, avisa a los socios de la misma actividad. Una sola vez por día, club y
+// actividad (tabla cumples_avisos). Se apaga con CUMPLES_AVISO=off.
+// Ver src/services/cumpleanosAvisoWorker.js.
+const { procesarAvisosCumpleanos } = require('./services/cumpleanosAvisoWorker');
+const CHEQUEO_AVISO_CUMPLES_MS = 10 * 60 * 1000; // cada 10 minutos
+procesarAvisosCumpleanos();
+setInterval(procesarAvisosCumpleanos, CHEQUEO_AVISO_CUMPLES_MS);
+
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => console.log(`✅ API listening on ${PORT}`));
