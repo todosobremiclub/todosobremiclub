@@ -26,7 +26,242 @@
     return `<div class="im-block"><h3>${esc(titulo)}</h3><div class="im-muted">No se pudo calcular esta parte del informe.</div></div>`;
   }
 
+  // ===============================
+  // Detalle en ventana (listados al presionar "Ir")
+  // ===============================
+  let INF_ACTUAL = null;
+  let PERIODO_ACTUAL = '';
+
+  const NOTI_PREFILL_FALTA_PAGO = {
+    destino: 'falta_pago',
+    titulo: 'Recordatorio de cuota',
+    cuerpo: 'Hola! Te recordamos que tenés una cuota pendiente de pago. Podés abonarla en el club. Si ya pagaste, ¡gracias y desestimá este mensaje!',
+  };
+
+  function telWa(t) {
+    const d = String(t || '').replace(/\D/g, '');
+    if (!d) return '';
+    if (d.length === 10) return '549' + d;
+    if (d.startsWith('0')) return '549' + d.replace(/^0+/, '').replace(/^(\d{2,4})15/, '$1');
+    return d;
+  }
+
+  function descargarCSV(nombre, cabeceras, filas) {
+    const q = (v) => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+    const txt = [cabeceras, ...filas].map((r) => r.map(q).join(';')).join('\r\n');
+    const blob = new Blob(['﻿' + txt], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = nombre;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  }
+
+  function cerrarDetalle() { document.getElementById('imDetalleOverlay')?.remove(); }
+
+  function abrirDetalle(titulo, html, onMount) {
+    cerrarDetalle();
+    const ov = document.createElement('div');
+    ov.id = 'imDetalleOverlay';
+    ov.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.6);z-index:99998;display:flex;align-items:center;justify-content:center;padding:12px;';
+    ov.innerHTML = `
+      <div role="dialog" aria-modal="true" style="background:#fff;color:#111827;border-radius:14px;max-width:860px;width:100%;max-height:90vh;display:flex;flex-direction:column;box-shadow:0 20px 50px rgba(0,0,0,.3);font-family:Arial,sans-serif;">
+        <div style="display:flex;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid #e5e7eb;">
+          <h3 style="margin:0;font-size:17px;color:#111827;flex:1;">${esc(titulo)}</h3>
+          <button type="button" id="imDetalleCerrar" style="border:0;background:#f3f4f6;color:#111827;border-radius:8px;padding:6px 12px;cursor:pointer;font-size:14px;">Cerrar ✕</button>
+        </div>
+        <div id="imDetalleBody" style="padding:14px 18px;overflow:auto;font-size:14px;line-height:1.5;color:#111827;">${html}</div>
+      </div>`;
+    document.body.appendChild(ov);
+    ov.addEventListener('click', (e) => { if (e.target === ov) cerrarDetalle(); });
+    document.getElementById('imDetalleCerrar').addEventListener('click', cerrarDetalle);
+    if (onMount) onMount(document.getElementById('imDetalleBody'));
+  }
+
+  const TH = 'text-align:left;padding:7px 8px;border-bottom:1px solid #e5e7eb;font-size:12px;color:#6b7280;';
+  const TD = 'padding:7px 8px;border-bottom:1px solid #f1f5f9;color:#111827;';
+
+  function tablaSocios(cols, filas) {
+    return `<div style="overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:14px;">
+      <thead><tr>${cols.map((c) => `<th style="${TH}">${esc(c.t)}</th>`).join('')}</tr></thead>
+      <tbody>${filas.map((f) => `<tr>${cols.map((c) => `<td style="${TD}">${c.h ? c.h(f) : esc(c.v(f) ?? '—')}</td>`).join('')}</tr>`).join('')}</tbody>
+    </table></div>`;
+  }
+
+  const colWa = { t: 'WhatsApp', h: (f) => {
+    const w = telWa(f.telefono);
+    return w ? `<a href="https://wa.me/${w}" target="_blank" rel="noopener" style="color:#2563eb;">${esc(f.telefono)}</a>` : '—';
+  } };
+
+  function barraAcciones(idCsv, extra) {
+    return `<div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0;">
+      <button type="button" id="${idCsv}" style="border:0;background:#2563eb;color:#fff;border-radius:8px;padding:7px 12px;cursor:pointer;">⬇️ Descargar Excel (CSV)</button>${extra || ''}
+    </div>`;
+  }
+
+  function sinDatosViejo() {
+    return '<p>Este informe se generó antes de esta mejora y no trae el listado. Un administrador puede presionar <b>🔄 Regenerar</b> arriba para completarlo.</p>';
+  }
+
+  function detalleMorosos() {
+    const m = INF_ACTUAL.morosos;
+    const lista = (m && m.listado) || [];
+    if (!lista.length) return abrirDetalle('Socios que deben 2 o más cuotas', '<p>Ningún socio debe 2 o más cuotas. 👏</p>');
+    abrirDetalle(
+      `Socios que deben 2 o más cuotas (${m.deben_2_o_mas})`,
+      `<p style="margin:0 0 4px;color:#4b5563;">Ordenados de mayor a menor deuda. Podés contactarlos por WhatsApp desde el teléfono.</p>
+       ${barraAcciones('imCsvMorosos')}
+       ${tablaSocios([
+         { t: 'N°', v: (f) => f.numero }, { t: 'Socio', v: (f) => f.nombre }, { t: 'Actividad', v: (f) => f.actividad },
+         { t: 'Cuotas', v: (f) => f.cuotas_adeudadas }, { t: 'Último pago', v: (f) => f.ultimo_pago }, colWa,
+       ], lista)}
+       ${m.listado_truncado ? `<p style="color:#6b7280;">Se muestran los ${lista.length} con más deuda.</p>` : ''}`,
+      (b) => b.querySelector('#imCsvMorosos').addEventListener('click', () =>
+        descargarCSV(`morosos-${PERIODO_ACTUAL}.csv`, ['N°', 'Socio', 'Actividad', 'Cuotas adeudadas', 'Último pago', 'Teléfono'],
+          lista.map((f) => [f.numero, f.nombre, f.actividad, f.cuotas_adeudadas, f.ultimo_pago, f.telefono])))
+    );
+  }
+
+  function detalleSinPagos() {
+    const m = INF_ACTUAL.morosos;
+    if (!m || !Array.isArray(m.listado_sin_pagos)) return abrirDetalle('Socios sin ningún pago registrado', sinDatosViejo());
+    const lista = m.listado_sin_pagos;
+    abrirDetalle(
+      `Socios sin ningún pago registrado (${m.sin_pagos_registrados})`,
+      `<div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:10px 12px;margin-bottom:8px;">
+         <b>¿Siguen siendo parte del club?</b><br>
+         Estos socios figuran activos pero nunca tuvieron un pago cargado. Si ya no vienen, <b>desactivalos</b> desde la sección Socios (se mantienen en el historial) para que no distorsionen tus números. Si siguen y pagaron, cargales el pago.
+       </div>
+       ${barraAcciones('imCsvSinPagos', '<button type="button" id="imIrSocios" style="border:0;background:#f3f4f6;color:#111827;border-radius:8px;padding:7px 12px;cursor:pointer;">Ir a Socios</button>')}
+       ${tablaSocios([
+         { t: 'N°', v: (f) => f.numero }, { t: 'Socio', v: (f) => f.nombre }, { t: 'Actividad', v: (f) => f.actividad },
+         { t: 'Ingresó el', v: (f) => f.fecha_ingreso }, colWa,
+       ], lista)}
+       ${m.sin_pagos_truncado ? `<p style="color:#6b7280;">Se muestran los primeros ${lista.length}.</p>` : ''}`,
+      (b) => {
+        b.querySelector('#imCsvSinPagos').addEventListener('click', () =>
+          descargarCSV(`sin-pagos-${PERIODO_ACTUAL}.csv`, ['N°', 'Socio', 'Actividad', 'Fecha de ingreso', 'Teléfono'],
+            lista.map((f) => [f.numero, f.nombre, f.actividad, f.fecha_ingreso, f.telefono])));
+        b.querySelector('#imIrSocios').addEventListener('click', () => {
+          cerrarDetalle();
+          document.querySelector('[data-section="socios"]')?.click();
+        });
+      }
+    );
+  }
+
+  function detalleFaltas() {
+    const a = INF_ACTUAL.asistencia;
+    if (!a || !Array.isArray(a.socios_con_faltas)) return abrirDetalle('Socios que faltaron', sinDatosViejo());
+    const todas = a.socios_con_faltas;
+    abrirDetalle(
+      `Socios que faltaron (${todas.length})`,
+      `<label style="display:flex;gap:6px;align-items:center;margin-bottom:4px;"><input type="checkbox" id="imSolo3"> Mostrar solo los de 3 o más faltas (${a.cant_socios_con_3_o_mas_faltas ?? todas.filter((x) => x.faltas >= 3).length})</label>
+       ${barraAcciones('imCsvFaltas')}
+       <div id="imTablaFaltas"></div>`,
+      (b) => {
+        const pintar = () => {
+          const filas = b.querySelector('#imSolo3').checked ? todas.filter((x) => x.faltas >= 3) : todas;
+          b.querySelector('#imTablaFaltas').innerHTML = filas.length
+            ? tablaSocios([
+                { t: 'N°', v: (f) => f.numero }, { t: 'Socio', v: (f) => f.nombre }, { t: 'Actividad', v: (f) => f.actividad },
+                { t: 'Faltas', v: (f) => `${f.faltas} de ${f.convocatorias}` }, { t: '% faltas', v: (f) => pct(f.pct_faltas) }, colWa,
+              ], filas)
+            : '<p>No hay socios con ese criterio.</p>';
+        };
+        b.querySelector('#imSolo3').addEventListener('change', pintar);
+        b.querySelector('#imCsvFaltas').addEventListener('click', () =>
+          descargarCSV(`faltas-${PERIODO_ACTUAL}.csv`, ['N°', 'Socio', 'Actividad', 'Faltas', 'Convocatorias', '% faltas', 'Teléfono'],
+            todas.map((f) => [f.numero, f.nombre, f.actividad, f.faltas, f.convocatorias, f.pct_faltas, f.telefono])));
+        pintar();
+        if (todas.length) b.querySelector('#imSolo3').checked = false;
+      }
+    );
+  }
+
+  function detalleApp() {
+    const ap = INF_ACTUAL.app;
+    if (!ap || !Array.isArray(ap.listado_nunca)) return abrirDetalle('Uso de la app del socio', sinDatosViejo());
+    const colsIng = [
+      { t: 'N°', v: (f) => f.numero }, { t: 'Socio', v: (f) => f.nombre }, { t: 'Actividad', v: (f) => f.actividad },
+      { t: 'Último ingreso', v: (f) => f.ultimo_ingreso }, colWa,
+    ];
+    const colsNun = colsIng.filter((c) => c.t !== 'Último ingreso');
+    abrirDetalle(
+      'Uso de la app del socio',
+      `<p style="margin:0 0 8px;">Ingresaron alguna vez: <b>${ap.ingresaron_alguna_vez}</b> de ${ap.socios_activos} (${pct(ap.pct_alguna_vez)}) · últimos 30 días: <b>${ap.ingresaron_ultimos_30_dias}</b> (${pct(ap.pct_30_dias)}) · últimos 90 días: <b>${ap.ingresaron_ultimos_90_dias}</b> · nunca ingresaron: <b>${ap.nunca_ingresaron}</b>.</p>
+       <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:10px 12px;margin-bottom:12px;">
+         <b>💡 Buenas prácticas para que usen la app</b>
+         <ul style="margin:6px 0 0 18px;padding:0;">
+           <li>Avisá en cada entrenamiento o reunión que el carnet, los recibos y las novedades están en la app; pedí que la descarguen ahí mismo.</li>
+           <li>Pegá un cartel con el código QR de descarga en la entrada del club y en el vestuario.</li>
+           <li>Mandá una notificación de bienvenida a los socios que nunca ingresaron, con el paso a paso para descargarla e ingresar.</li>
+           <li>Usá la app como canal oficial: publicá ahí noticias, horarios y cambios de cancha, no solo por WhatsApp.</li>
+           <li>Pedí a los profes o delegados que ayuden a instalarla a las familias en la primera semana.</li>
+           <li>Enviá notificaciones útiles y no más de 1 o 2 por semana, para que no las silencien.</li>
+         </ul>
+       </div>
+       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+         <button type="button" class="imTabApp" data-t="nunca" style="border:0;background:#2563eb;color:#fff;border-radius:8px;padding:7px 12px;cursor:pointer;">Nunca ingresaron (${ap.nunca_ingresaron})</button>
+         <button type="button" class="imTabApp" data-t="ing" style="border:0;background:#f3f4f6;color:#111827;border-radius:8px;padding:7px 12px;cursor:pointer;">Ya ingresaron (${ap.ingresaron_alguna_vez})</button>
+         <button type="button" id="imCsvApp" style="border:0;background:#f3f4f6;color:#111827;border-radius:8px;padding:7px 12px;cursor:pointer;">⬇️ Descargar lista (CSV)</button>
+       </div>
+       <div id="imTablaApp"></div>`,
+      (b) => {
+        let tab = 'nunca';
+        const pintar = () => {
+          b.querySelectorAll('.imTabApp').forEach((x) => {
+            const on = x.dataset.t === tab;
+            x.style.background = on ? '#2563eb' : '#f3f4f6';
+            x.style.color = on ? '#fff' : '#111827';
+          });
+          const filas = tab === 'nunca' ? ap.listado_nunca : ap.listado_ingresaron;
+          const trunc = tab === 'nunca' ? ap.listado_nunca_truncado : ap.listado_ingresaron_truncado;
+          b.querySelector('#imTablaApp').innerHTML =
+            (filas.length ? tablaSocios(tab === 'nunca' ? colsNun : colsIng, filas) : '<p>No hay socios en esta lista.</p>') +
+            (trunc ? `<p style="color:#6b7280;">Se muestran los primeros ${filas.length}.</p>` : '');
+        };
+        b.querySelectorAll('.imTabApp').forEach((x) => x.addEventListener('click', () => { tab = x.dataset.t; pintar(); }));
+        b.querySelector('#imCsvApp').addEventListener('click', () => {
+          const filas = tab === 'nunca' ? ap.listado_nunca : ap.listado_ingresaron;
+          descargarCSV(`app-${tab === 'nunca' ? 'nunca-ingresaron' : 'ya-ingresaron'}-${PERIODO_ACTUAL}.csv`,
+            ['N°', 'Socio', 'Actividad', 'Último ingreso', 'Teléfono'],
+            filas.map((f) => [f.numero, f.nombre, f.actividad, f.ultimo_ingreso || '', f.telefono]));
+        });
+        pintar();
+      }
+    );
+  }
+
+  function irANotiFaltaPago() {
+    window.__notiPrefill = { ...NOTI_PREFILL_FALTA_PAGO };
+    document.querySelector('[data-section="notificaciones"]')?.click();
+  }
+
+  function ejecutarAccion(accion) {
+    if (accion === 'noti_falta_pago') return irANotiFaltaPago();
+    if (accion === 'detalle:morosos') return detalleMorosos();
+    if (accion === 'detalle:sin_pagos') return detalleSinPagos();
+    if (accion === 'detalle:faltas') return detalleFaltas();
+    if (accion === 'detalle:app') return detalleApp();
+  }
+
+  function botonAlerta(a) {
+    const puedeNoti = !!window.__clubPerms?.canWrite?.('notificaciones');
+    if (a.accion && a.accion.tipo === 'detalle') {
+      return `<button class="btn" data-accion="detalle:${esc(a.accion.clave)}">Ir</button>`;
+    }
+    if (a.accion && a.accion.tipo === 'noti_falta_pago') {
+      return puedeNoti ? `<button class="btn" data-accion="noti_falta_pago">Ir</button>` : '';
+    }
+    // informes viejos (sin "accion"): se mantiene el comportamiento anterior
+    return a.seccion ? `<button class="btn" data-ir="${esc(a.seccion)}">Ir</button>` : '';
+  }
+
   function render(inf, clubId) {
+    INF_ACTUAL = inf;
+    PERIODO_ACTUAL = inf.periodo || '';
     const out = [];
 
     if (inf.parcial) {
@@ -37,7 +272,7 @@
     if (inf.alertas && inf.alertas.length) {
       out.push(`<div class="im-block"><h3>🚨 Para tener en cuenta</h3>${inf.alertas.map((a) => `
         <div class="im-alert ${esc(a.nivel)}"><span>${esc(a.texto)}</span>
-        ${a.seccion ? `<button class="btn" data-ir="${esc(a.seccion)}">Ir</button>` : ''}</div>`).join('')}</div>`);
+        ${botonAlerta(a)}</div>`).join('')}</div>`);
     } else {
       out.push(`<div class="im-block"><h3>✅ Sin alertas</h3><div class="im-muted">No hay nada puntual para destacar este mes.</div></div>`);
     }
@@ -57,7 +292,7 @@
       const filas = m.listado.map((x) => `<tr><td>${esc(x.numero)}</td><td>${esc(x.nombre)}</td><td>${esc(x.actividad || '—')}</td><td>${x.cuotas_adeudadas}</td><td>${esc(x.ultimo_pago || '—')}</td><td>${esc(x.telefono || '—')}</td></tr>`).join('');
       out.push(`<div class="im-block"><h3>💰 Socios con deuda</h3>
         <p class="im-muted">Al día: <b>${m.al_dia}</b> · Deben 1 cuota: <b>${m.debe_1_cuota}</b> · Deben 2 o más: <b>${m.deben_2_o_mas}</b> (3 o más: ${m.deben_3_o_mas}) · Sin pagos registrados: <b>${m.sin_pagos_registrados}</b>.<br>No se cuentan becados ni socios de actividades por clases.</p>
-        ${m.listado.length ? `<div style="overflow:auto"><table><thead><tr><th>N°</th><th>Socio</th><th>Actividad</th><th>Cuotas</th><th>Último pago</th><th>Teléfono</th></tr></thead><tbody>${filas}</tbody></table></div>${m.listado_truncado ? '<p class="im-muted">Se muestran los 100 con más deuda.</p>' : ''}` : '<p class="im-muted">Ningún socio debe 2 o más cuotas. 👏</p>'}
+        ${m.listado.length ? `<div style="overflow:auto"><table><thead><tr><th>N°</th><th>Socio</th><th>Actividad</th><th>Cuotas</th><th>Último pago</th><th>Teléfono</th></tr></thead><tbody>${filas}</tbody></table></div>${m.listado_truncado ? `<p class="im-muted">Se muestran los ${m.listado.length} con más deuda.</p>` : ''}` : '<p class="im-muted">Ningún socio debe 2 o más cuotas. 👏</p>'}
       </div>`);
     } else out.push(bloqueNoDisponible('Socios con deuda'));
 
@@ -68,7 +303,7 @@
         ${a.eventos === 0 ? '<p class="im-muted">No se registró asistencia este mes.</p>' : `
         <p class="im-muted"><b>${a.eventos}</b> evento(s) (${a.entrenamientos} entrenamientos, ${a.partidos} partidos) · asistencia general <b>${pct(a.pct_asistencia)}</b> · promedio de <b>${a.promedio_presentes_por_evento}</b> presentes por evento.</p>
         ${a.por_actividad.length ? `<table><thead><tr><th>Actividad</th><th>Eventos</th><th>Asistencia</th></tr></thead><tbody>${a.por_actividad.map((x) => `<tr><td>${esc(x.actividad)}</td><td>${x.eventos}</td><td>${pct(x.pct_asistencia)}</td></tr>`).join('')}</tbody></table>` : ''}
-        ${a.socios_con_3_o_mas_faltas.length ? `<p style="margin-top:12px"><b>Socios con 3 o más faltas:</b> ${a.socios_con_3_o_mas_faltas.map((x) => `${esc(x.nombre)} (${x.faltas}/${x.convocatorias})`).join(', ')}</p>` : ''}`}
+        ${(a.cant_socios_con_faltas ?? a.socios_con_3_o_mas_faltas.length) > 0 ? `<p style="margin-top:12px"><b>${a.cant_socios_con_faltas ?? a.socios_con_3_o_mas_faltas.length}</b> socio(s) faltaron al menos una vez${a.cant_socios_con_3_o_mas_faltas !== undefined ? ` (${a.cant_socios_con_3_o_mas_faltas} con 3 o más)` : ''}. <button class="btn" data-detalle="faltas">Ver quiénes faltaron</button></p>` : ''}`}
       </div>`);
     } else out.push(bloqueNoDisponible('Asistencia'));
 
@@ -87,6 +322,7 @@
         <p class="im-muted">Ingresaron alguna vez: <b>${ap.ingresaron_alguna_vez}</b> de ${ap.socios_activos} (${pct(ap.pct_alguna_vez)}) · últimos 30 días: <b>${ap.ingresaron_ultimos_30_dias}</b> · últimos 90 días: <b>${ap.ingresaron_ultimos_90_dias}</b> · nunca ingresaron: <b>${ap.nunca_ingresaron}</b>.
         ${inf.app_variacion_pct_30d !== null && inf.app_variacion_pct_30d !== undefined ? `<br>Variación contra el informe anterior: <b>${inf.app_variacion_pct_30d > 0 ? '+' : ''}${inf.app_variacion_pct_30d} puntos</b>.` : ''}</p>
         <div class="im-bar"><span style="width:${ap.pct_30_dias || 0}%"></span></div>
+        <p style="margin-top:10px"><button class="btn" data-detalle="app">Ver listado y recomendaciones</button></p>
       </div>`);
     } else out.push(bloqueNoDisponible('App del socio'));
 
@@ -102,6 +338,12 @@
     $('imContenido').innerHTML = out.join('');
     $('imContenido').querySelectorAll('[data-ir]').forEach((b) => {
       b.addEventListener('click', () => document.querySelector(`[data-section="${b.dataset.ir}"]`)?.click());
+    });
+    $('imContenido').querySelectorAll('[data-accion]').forEach((b) => {
+      b.addEventListener('click', () => ejecutarAccion(b.dataset.accion));
+    });
+    $('imContenido').querySelectorAll('[data-detalle]').forEach((b) => {
+      b.addEventListener('click', () => ejecutarAccion('detalle:' + b.dataset.detalle));
     });
   }
 

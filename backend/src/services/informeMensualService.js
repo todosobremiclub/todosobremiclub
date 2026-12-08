@@ -18,7 +18,8 @@
 //   corte del club: payment_due_day), ver pagos/socios.
 const db = require('../db');
 
-const MAX_MOROSOS_LISTADOS = 100;
+const MAX_MOROSOS_LISTADOS = 300;
+const MAX_LISTADO = 300; // tope de filas de los listados del informe (faltas, app, sin pagos)
 
 // ===============================
 // Fechas / períodos ('YYYY-MM')
@@ -194,7 +195,7 @@ async function bloqueMorosos(clubId) {
         END AS cuotas_adeudadas
       FROM base
     )
-    SELECT id, numero_socio, nombre, apellido, actividad, telefono, ult_ym, cuotas_adeudadas
+    SELECT id, numero_socio, nombre, apellido, actividad, telefono, fecha_ingreso, ult_ym, cuotas_adeudadas
     FROM calc
     ORDER BY cuotas_adeudadas DESC NULLS LAST, ult_ym ASC, apellido, nombre
     `,
@@ -220,6 +221,15 @@ async function bloqueMorosos(clubId) {
     deben_3_o_mas: deben2.filter((x) => Number(x.cuotas_adeudadas) >= 3).length,
     sin_pagos_registrados: sinPagos.length,
     pct_al_dia: pct(al_dia, conPagos.length),
+    sin_pagos_truncado: sinPagos.length > MAX_LISTADO,
+    listado_sin_pagos: sinPagos.slice(0, MAX_LISTADO).map((x) => ({
+      socio_id: x.id,
+      numero: x.numero_socio,
+      nombre: `${x.apellido || ''} ${x.nombre || ''}`.trim(),
+      actividad: x.actividad || null,
+      telefono: x.telefono || null,
+      fecha_ingreso: x.fecha_ingreso ? new Date(x.fecha_ingreso).toISOString().slice(0, 10) : null,
+    })),
     listado_truncado: deben2.length > MAX_MOROSOS_LISTADOS,
     listado: deben2.slice(0, MAX_MOROSOS_LISTADOS).map((x) => ({
       socio_id: x.id,
@@ -262,21 +272,30 @@ async function bloqueAsistencia(clubId, p) {
       [clubId, p.desde, p.hasta]
     ),
     db.query(
-      `SELECT s.id, s.numero_socio, s.nombre, s.apellido,
+      `SELECT s.id, s.numero_socio, s.nombre, s.apellido, s.actividad, s.telefono,
               COUNT(*) FILTER (WHERE d.presente = false)::int AS faltas,
               COUNT(*)::int AS convocatorias
        FROM asistencia_detalle d
        JOIN asistencia_eventos e ON e.id = d.evento_id
        JOIN socios s ON s.id = d.socio_id
        WHERE e.club_id = $1 AND e.fecha >= $2 AND e.fecha < $3 AND d.origen = 'convocado'
-       GROUP BY s.id, s.numero_socio, s.nombre, s.apellido
-       HAVING COUNT(*) FILTER (WHERE d.presente = false) >= 3
-       ORDER BY faltas DESC, s.apellido, s.nombre
-       LIMIT 10`,
+       GROUP BY s.id, s.numero_socio, s.nombre, s.apellido, s.actividad, s.telefono
+       HAVING COUNT(*) FILTER (WHERE d.presente = false) >= 1
+       ORDER BY faltas DESC, s.apellido, s.nombre`,
       [clubId, p.desde, p.hasta]
     ),
   ]);
   const t = tot.rows[0];
+  const conFaltas = faltas.rows.map((x) => ({
+    socio_id: x.id,
+    numero: x.numero_socio,
+    nombre: `${x.apellido || ''} ${x.nombre || ''}`.trim(),
+    actividad: x.actividad || null,
+    telefono: x.telefono || null,
+    faltas: x.faltas,
+    convocatorias: x.convocatorias,
+    pct_faltas: pct(x.faltas, x.convocatorias),
+  }));
   return {
     eventos: t.eventos,
     entrenamientos: t.entrenamientos,
@@ -290,13 +309,13 @@ async function bloqueAsistencia(clubId, p) {
       eventos: x.eventos,
       pct_asistencia: pct(x.presentes, x.convocatorias),
     })),
-    socios_con_3_o_mas_faltas: faltas.rows.map((x) => ({
-      socio_id: x.id,
-      numero: x.numero_socio,
-      nombre: `${x.apellido || ''} ${x.nombre || ''}`.trim(),
-      faltas: x.faltas,
-      convocatorias: x.convocatorias,
-    })),
+    // Cantidad real (sin tope) y listado completo de socios con alguna falta
+    cant_socios_con_faltas: conFaltas.length,
+    cant_socios_con_3_o_mas_faltas: conFaltas.filter((x) => x.faltas >= 3).length,
+    socios_con_faltas_truncado: conFaltas.length > MAX_LISTADO,
+    socios_con_faltas: conFaltas.slice(0, MAX_LISTADO),
+    // compatibilidad con informes viejos
+    socios_con_3_o_mas_faltas: conFaltas.filter((x) => x.faltas >= 3).slice(0, 10),
   };
 }
 
@@ -348,17 +367,39 @@ async function bloqueComunicacion(clubId, p, whatsappHabilitado) {
 }
 
 async function bloqueApp(clubId) {
-  const r = await db.query(
-    `SELECT
-       COUNT(*)::int AS activos,
-       COUNT(*) FILTER (WHERE ultimo_login_app IS NOT NULL)::int AS alguna_vez,
-       COUNT(*) FILTER (WHERE ultimo_login_app >= NOW() - INTERVAL '30 days')::int AS ult_30d,
-       COUNT(*) FILTER (WHERE ultimo_login_app >= NOW() - INTERVAL '90 days')::int AS ult_90d
-     FROM socios WHERE club_id = $1 AND activo = true`,
-    [clubId]
-  );
+  const [r, l] = await Promise.all([
+    db.query(
+      `SELECT
+         COUNT(*)::int AS activos,
+         COUNT(*) FILTER (WHERE ultimo_login_app IS NOT NULL)::int AS alguna_vez,
+         COUNT(*) FILTER (WHERE ultimo_login_app >= NOW() - INTERVAL '30 days')::int AS ult_30d,
+         COUNT(*) FILTER (WHERE ultimo_login_app >= NOW() - INTERVAL '90 days')::int AS ult_90d
+       FROM socios WHERE club_id = $1 AND activo = true`,
+      [clubId]
+    ),
+    db.query(
+      `SELECT id, numero_socio, nombre, apellido, actividad, telefono, ultimo_login_app
+       FROM socios WHERE club_id = $1 AND activo = true
+       ORDER BY ultimo_login_app DESC NULLS LAST, apellido, nombre`,
+      [clubId]
+    ),
+  ]);
   const x = r.rows[0];
+  const fila = (s) => ({
+    socio_id: s.id,
+    numero: s.numero_socio,
+    nombre: `${s.apellido || ''} ${s.nombre || ''}`.trim(),
+    actividad: s.actividad || null,
+    telefono: s.telefono || null,
+    ultimo_ingreso: s.ultimo_login_app ? new Date(s.ultimo_login_app).toISOString().slice(0, 10) : null,
+  });
+  const ingresaron = l.rows.filter((s) => s.ultimo_login_app);
+  const nunca = l.rows.filter((s) => !s.ultimo_login_app);
   return {
+    listado_ingresaron: ingresaron.slice(0, MAX_LISTADO).map(fila),
+    listado_ingresaron_truncado: ingresaron.length > MAX_LISTADO,
+    listado_nunca: nunca.slice(0, MAX_LISTADO).map(fila),
+    listado_nunca_truncado: nunca.length > MAX_LISTADO,
     socios_activos: x.activos,
     ingresaron_alguna_vez: x.alguna_vez,
     ingresaron_ultimos_30_dias: x.ult_30d,
@@ -405,7 +446,10 @@ async function bloquePanel(clubId, p) {
 // ===============================
 function armarAlertas(inf, anterior) {
   const out = [];
-  const add = (nivel, texto, seccion) => out.push({ nivel, texto, seccion: seccion || null });
+  // accion: qué hace el botón "Ir" → { tipo: 'detalle', clave } abre un listado,
+  // { tipo: 'noti_falta_pago' } abre Notificaciones con el mensaje precargado.
+  const add = (nivel, texto, seccion, accion) =>
+    out.push({ nivel, texto, seccion: seccion || null, accion: accion || null });
   const m = inf.morosos;
   const f = inf.finanzas;
   const a = inf.asistencia;
@@ -418,18 +462,25 @@ function armarAlertas(inf, anterior) {
       'alta',
       `${m.deben_2_o_mas} socio(s) deben 2 o más cuotas` +
         (m.deben_3_o_mas ? ` (${m.deben_3_o_mas} con 3 o más)` : '') +
-        '. Podés avisarles desde Notificaciones, eligiendo el destino "Falta de pago".',
-      'notificaciones'
+        '. Mirá el listado para contactarlos.',
+      'socios',
+      { tipo: 'detalle', clave: 'morosos' }
     );
   }
   if (m && m.debe_1_cuota > 0) {
-    add('media', `${m.debe_1_cuota} socio(s) deben 1 cuota: un recordatorio a tiempo evita que pasen a deber 2.`, 'notificaciones');
+    add(
+      'media',
+      `${m.debe_1_cuota} socio(s) deben 1 cuota: un recordatorio a tiempo evita que pasen a deber 2.`,
+      'notificaciones',
+      { tipo: 'noti_falta_pago' }
+    );
   }
   if (m && m.sin_pagos_registrados > 0) {
     add(
       'info',
-      `${m.sin_pagos_registrados} socio(s) activos no tienen ningún pago registrado. Si ya pagaron, cargá sus pagos para que la cobranza se vea completa.`,
-      'socios'
+      `${m.sin_pagos_registrados} socio(s) activos no tienen ningún pago registrado. ¿Siguen siendo parte del club? Si ya no, desactivalos; si pagaron, cargá sus pagos.`,
+      'socios',
+      { tipo: 'detalle', clave: 'sin_pagos' }
     );
   }
   if (f && f.variacion_cuotas_pct !== null && f.variacion_cuotas_pct <= -20) {
@@ -448,8 +499,12 @@ function armarAlertas(inf, anterior) {
           : 'No se registró asistencia este mes. Con ella podés ver quién deja de venir antes de que se dé de baja.',
         'asistencia'
       );
-    } else if (a.socios_con_3_o_mas_faltas.length > 0) {
-      add('media', `${a.socios_con_3_o_mas_faltas.length} socio(s) tuvieron 3 o más faltas este mes.`, 'reportes');
+    } else if ((a.cant_socios_con_3_o_mas_faltas ?? a.socios_con_3_o_mas_faltas.length) > 0) {
+      const n = a.cant_socios_con_3_o_mas_faltas ?? a.socios_con_3_o_mas_faltas.length;
+      add('media', `${n} socio(s) tuvieron 3 o más faltas este mes. Mirá quiénes faltaron.`, 'asistencia', {
+        tipo: 'detalle',
+        clave: 'faltas',
+      });
     }
   }
   if (c) {
@@ -463,12 +518,10 @@ function armarAlertas(inf, anterior) {
     if (ap.pct_30_dias !== null && ap.pct_30_dias < 15) {
       add(
         'media',
-        `Solo el ${ap.pct_30_dias}% de los socios abrió la app en los últimos 30 días. Probá avisarles por notificación y WhatsApp que ya tienen el carnet y los recibos en la app.`,
-        'notificaciones'
+        `Solo el ${ap.pct_30_dias}% de los socios abrió la app en los últimos 30 días. Mirá quiénes la usan y qué podés hacer para que más socios la descarguen.`,
+        'notificaciones',
+        { tipo: 'detalle', clave: 'app' }
       );
-    }
-    if (ap.nunca_ingresaron > ap.socios_activos / 2) {
-      add('info', `${ap.nunca_ingresaron} socio(s) nunca ingresaron a la app.`, 'socios');
     }
   }
   if (pn && pn.acciones === 0) {
@@ -512,7 +565,7 @@ async function calcularInforme(clubId, periodo) {
   const anterior = rAnt && rAnt.rows[0] ? rAnt.rows[0].datos : null;
 
   const informe = {
-    version: 1,
+    version: 2,
     periodo: p.periodo,
     parcial: p.periodo === periodoActual(), // mes en curso: números hasta hoy
     generado_at: new Date().toISOString(),

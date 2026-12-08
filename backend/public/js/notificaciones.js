@@ -731,6 +731,49 @@ function getDestinoPayload() {
     }
   });
 
+  // ✅ NUEVO: si venimos del Informe mensual (botón "Ir" de "deben 1 cuota"),
+  // dejamos el destino "En falta de pago" y el mensaje ya escritos, y mostramos
+  // una guía para programar el aviso de forma automática todos los meses.
+  function aplicarPrefillInforme() {
+    const pf = window.__notiPrefill;
+    window.__notiPrefill = null;
+    $id('notiGuiaAuto')?.remove();
+    if (!pf) return;
+
+    if ($id('notiDestinoTipo') && pf.destino) {
+      $id('notiDestinoTipo').value = pf.destino;
+      renderDestinoExtra();
+    }
+    if ($id('pushTitulo') && pf.titulo) $id('pushTitulo').value = pf.titulo;
+    if ($id('pushCuerpo') && pf.cuerpo) $id('pushCuerpo').value = pf.cuerpo;
+    updatePreview();
+
+    const card = $id('notificaciones-destino');
+    if (!card) return;
+    const guia = document.createElement('div');
+    guia.id = 'notiGuiaAuto';
+    guia.style.cssText = 'margin:0 0 12px;padding:12px 14px;border-radius:10px;background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;font-size:14px;line-height:1.5;';
+    guia.innerHTML =
+      '<b>💡 Ya dejamos todo listo para avisar a los socios con cuota pendiente.</b><br>' +
+      'Podés enviarlo ahora tal cual, o editar el mensaje. ' +
+      '<b>Para que se envíe solo todos los meses:</b><ol style="margin:6px 0 0 18px;padding:0;">' +
+      '<li>En <b>¿Cuándo enviar?</b> elegí <b>Programar envío</b>.</li>' +
+      '<li>En <b>Repetición</b> elegí <b>Todos los meses, en un día fijo</b>.</li>' +
+      '<li>Indicá el <b>día del mes</b> (por ejemplo el 12, después de tu día de corte) y la <b>hora</b>.</li>' +
+      '<li>Tocá el botón de programar. Después la ves en la lista de <b>Programadas</b> (abajo) y podés cancelarla cuando quieras.</li></ol>' +
+      '<button type="button" id="notiGuiaProgramar" class="btn" style="margin-top:8px;">Preparar envío mensual</button>';
+    card.parentNode.insertBefore(guia, card);
+    $id('notiGuiaProgramar')?.addEventListener('click', () => {
+      const cuando = $id('notiCuando');
+      if (cuando) cuando.value = 'programar';
+      const rep = $id('notiRepeticion');
+      if (rep) rep.value = 'mensual';
+      actualizarVisibilidadProgramacion();
+      $id('notiProgDiaMes')?.focus();
+      $id('notiCuando')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+  }
+
 // ✅ init llamado desde club.js cuando carga la sección
   window.initNotificacionesSection = async () => {
     console.log('[notificaciones] init sección ✅');
@@ -758,6 +801,7 @@ function getDestinoPayload() {
 
     // ✅ NUEVO: estado inicial de los campos de programación + carga de programadas
     actualizarVisibilidadProgramacion();
+    aplicarPrefillInforme();
     await Promise.all([loadNotificaciones(), loadProgramadas()]);
   };
 
