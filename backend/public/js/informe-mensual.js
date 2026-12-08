@@ -370,7 +370,7 @@
       const filas = m.listado.map((x) => `<tr><td>${esc(x.numero)}</td><td>${esc(x.nombre)}</td><td>${esc(x.actividad || '—')}</td><td>${x.cuotas_adeudadas}</td><td>${esc(x.ultimo_pago || '—')}</td><td>${esc(x.telefono || '—')}</td></tr>`).join('');
       out.push(`<div class="im-block"><h3>💰 Socios con deuda</h3>
         <p class="im-muted">Al día: <b>${m.al_dia}</b> · Deben 1 cuota: <b>${m.debe_1_cuota}</b> · Deben 2 o más: <b>${m.deben_2_o_mas}</b> (3 o más: ${m.deben_3_o_mas}) · Sin pagos registrados: <b>${m.sin_pagos_registrados}</b>.<br>No se cuentan becados ni socios de actividades por clases.</p>
-        ${m.listado.length ? `<div style="overflow:auto"><table><thead><tr><th>N°</th><th>Socio</th><th>Actividad</th><th>Cuotas</th><th>Último pago</th><th>Teléfono</th></tr></thead><tbody>${filas}</tbody></table></div>${m.listado_truncado ? `<p class="im-muted">Se muestran los ${m.listado.length} con más deuda.</p>` : ''}` : '<p class="im-muted">Ningún socio debe 2 o más cuotas. 👏</p>'}
+        ${m.listado.length ? `<details class="im-desplegable"><summary>Ver el listado de los ${m.listado.length} socios que deben 2 o más cuotas</summary><div style="overflow:auto"><table><thead><tr><th>N°</th><th>Socio</th><th>Actividad</th><th>Cuotas</th><th>Último pago</th><th>Teléfono</th></tr></thead><tbody>${filas}</tbody></table></div>${m.listado_truncado ? `<p class="im-muted">Se muestran los ${m.listado.length} con más deuda.</p>` : ''}</details>` : '<p class="im-muted">Ningún socio debe 2 o más cuotas. 👏</p>'}
       </div>`);
     } else out.push(bloqueNoDisponible('Socios con deuda'));
 
