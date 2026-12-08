@@ -816,4 +816,6 @@ module.exports = {
   calcularInforme,
   generarYGuardar,
   procesarInformesMensuales,
+  // bloques reutilizados por el informe de cierre de año (informeAnualService)
+  _bloques: { bloqueMorosos, bloqueApp, bloqueDatosIncompletos, bloqueAlcancePush },
 };

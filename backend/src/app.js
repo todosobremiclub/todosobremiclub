@@ -107,6 +107,8 @@ app.use('/auth', authRoutes);
 app.use('/admin/clubs', auditLogMiddleware);
 app.use('/admin/clubs', adminClubsRoutes);
 
+app.use('/admin/informe-anual', require('./routes/informeAnualRoutes')); // ✅ NUEVO: informe de cierre de año (solo superadmin)
+
 app.use('/admin/users', auditLogMiddleware);
 app.use('/admin/users', adminUsersRoutes);
 

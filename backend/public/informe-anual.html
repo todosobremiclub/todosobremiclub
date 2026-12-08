@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Informe de cierre de año</title>
+  <style>
+    body{font-family:Arial,Helvetica,sans-serif;background:#f3f4f6;color:#111827;margin:0;padding:24px}
+    .box{max-width:520px;margin:40px auto;background:#fff;border:1px solid #e5e7eb;border-radius:14px;padding:24px}
+    h1{font-size:20px;margin:0 0 4px} p{color:#6b7280;font-size:14px;margin:0 0 16px}
+    label{display:block;font-size:13px;font-weight:600;margin:12px 0 4px}
+    select,input{width:100%;padding:10px;border:1px solid #d1d5db;border-radius:8px;font-size:15px;box-sizing:border-box}
+    button{margin-top:18px;width:100%;padding:12px;border:0;border-radius:10px;background:#0a35c9;color:#fff;font-size:15px;font-weight:700;cursor:pointer}
+    button:disabled{opacity:.6;cursor:wait}
+    #msg{margin-top:12px;font-size:14px;min-height:20px}
+  </style>
+</head>
+<body>
+  <div class="box">
+    <h1>📑 Informe de cierre de año</h1>
+    <p>Solo para superadmin. Genera el PDF con virtudes, deficiencias, oportunidades y resumen de cierre del club elegido.</p>
+    <label for="club">Club</label>
+    <select id="club"><option value="">Cargando clubes…</option></select>
+    <label for="anio">Año</label>
+    <input id="anio" type="number" min="2020" max="2100">
+    <button id="btn" disabled>Descargar PDF</button>
+    <div id="msg"></div>
+  </div>
+  <script>
+    const token = localStorage.getItem('token');
+    const $ = (id) => document.getElementById(id);
+    $('anio').value = new Date().getFullYear();
+    const msg = (t, err) => { $('msg').textContent = t || ''; $('msg').style.color = err ? '#b91c1c' : '#15803d'; };
+
+    (async () => {
+      if (!token) { msg('Iniciá sesión como superadmin en /admin.html y volvé a esta página.', true); $('club').innerHTML = '<option value="">—</option>'; return; }
+      try {
+        const res = await fetch('/admin/clubs', { headers: { Authorization: 'Bearer ' + token } });
+        const data = await res.json();
+        const clubs = Array.isArray(data) ? data : (data.clubs || data.items || []);
+        if (!res.ok || !clubs.length) throw new Error('No se pudo cargar la lista de clubes (¿sos superadmin?)');
+        clubs.sort((a, b) => String(a.name).localeCompare(String(b.name)));
+        $('club').innerHTML = clubs.map((c) => `<option value="${c.id}">${String(c.name).replace(/</g, '&lt;')}</option>`).join('');
+        const flores = clubs.find((c) => /flores/i.test(c.name));
+        if (flores) $('club').value = flores.id;
+        $('btn').disabled = false;
+      } catch (e) { msg(e.message, true); $('club').innerHTML = '<option value="">—</option>'; }
+    })();
+
+    $('btn').addEventListener('click', async () => {
+      const clubId = $('club').value, anio = $('anio').value;
+      if (!clubId || !anio) return;
+      $('btn').disabled = true; msg('Generando el informe…');
+      try {
+        const res = await fetch(`/admin/informe-anual/${clubId}/${anio}/pdf`, { headers: { Authorization: 'Bearer ' + token } });
+        if (!res.ok) { let e = 'No se pudo generar el PDF'; try { e = (await res.json()).error || e; } catch {} throw new Error(e); }
+        const blob = await res.blob();
+        const cd = res.headers.get('Content-Disposition') || '';
+        const nombre = (/filename="([^"]+)"/.exec(cd) || [])[1] || `cierre-${anio}.pdf`;
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob); a.download = nombre;
+        document.body.appendChild(a); a.click();
+        setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+        msg('Listo: se descargó ' + nombre);
+      } catch (e) { msg(e.message, true); }
+      $('btn').disabled = false;
+    });
+  </script>
+</body>
+</html>
