@@ -5,7 +5,7 @@ const PDFDocument = require('pdfkit');
 const fs = require('fs');
 const path = require('path');
 
-const AZUL = '#0a35c9';
+const AZUL_DEFECTO = '#0a35c9'; // si el club no tiene color, se usa el azul de TSMC
 const TEXTO = '#111827';
 const GRIS = '#6b7280';
 const VERDE = '#15803d';
@@ -22,17 +22,65 @@ function esImagenSoportada(buf) {
   return png || jpg;
 }
 
+// Convierte a PNG si el formato no lo soporta pdfkit (webp, gif...) y existe `sharp`
+// (opcional: si no está instalado simplemente no se muestra el logo).
+async function aPngSiHaceFalta(buf) {
+  if (esImagenSoportada(buf)) return buf;
+  try {
+    const sharp = require('sharp');
+    return await sharp(buf).png().toBuffer();
+  } catch (e) {
+    return null;
+  }
+}
+
 async function descargarLogo(url) {
   try {
-    if (!url) return null;
-    const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
-    if (!res.ok) return null;
-    const buf = Buffer.from(await res.arrayBuffer());
-    return esImagenSoportada(buf) ? buf : null;
+    if (!url) { console.warn('⚠ informe anual: el club no tiene logo_url'); return null; }
+    let buf;
+    if (/^data:image\//i.test(url)) {
+      buf = Buffer.from(url.split(',')[1] || '', 'base64');
+    } else {
+      const abs = /^https?:\/\//i.test(url) ? url : `${process.env.APP_URL || 'https://www.todosobremiclub.com.ar'}${url.startsWith('/') ? '' : '/'}${url}`;
+      const res = await fetch(abs, { signal: AbortSignal.timeout(10000) });
+      if (!res.ok) { console.warn(`⚠ informe anual: logo del club HTTP ${res.status} (${abs})`); return null; }
+      buf = Buffer.from(await res.arrayBuffer());
+    }
+    const png = await aPngSiHaceFalta(buf);
+    if (!png) console.warn('⚠ informe anual: formato de logo no soportado (solo PNG/JPG; para otros hace falta sharp)');
+    return png;
   } catch (e) {
     console.warn('⚠ informe anual: no se pudo bajar el logo del club:', e.message);
     return null;
   }
+}
+
+// ---------- Colores del club ----------
+const esHex = (c) => /^#[0-9a-f]{6}$/i.test(String(c || '').trim());
+const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+const hex = (a) => '#' + a.map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
+const mezcla = (h, con, t) => hex(rgb(h).map((v, i) => v * (1 - t) + con[i] * t)); // t=0 -> h, t=1 -> con
+const lum = (h) => { const [r, g, b] = rgb(h).map((v) => v / 255); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+const dist = (a, b) => { const x = rgb(a), y = rgb(b); return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]); };
+
+function armarTema(club) {
+  let primary = esHex(club?.color_primary) ? club.color_primary.trim() : AZUL_DEFECTO;
+  // un color muy claro no se lee como texto/línea sobre blanco: se oscurece
+  let guard = 0;
+  while (lum(primary) > 0.55 && guard++ < 10) primary = mezcla(primary, [0, 0, 0], 0.15);
+  const secundario = esHex(club?.color_secondary) ? club.color_secondary.trim() : null;
+  const accent = esHex(club?.color_accent) ? club.color_accent.trim() : null;
+  // segunda serie del gráfico: color del club si se distingue del principal; si no, ámbar
+  let serie2 = '#f59e0b';
+  for (const c of [accent, secundario]) {
+    if (c && dist(c, primary) > 110 && lum(c) < 0.8) { serie2 = c; break; }
+  }
+  return {
+    primary,
+    tint: mezcla(primary, [255, 255, 255], 0.93),
+    border: mezcla(primary, [255, 255, 255], 0.78),
+    serie2,
+  };
 }
 
 function cargarLogoTsmc() {
@@ -45,6 +93,8 @@ function cargarLogoTsmc() {
 }
 
 async function generarPdfAnual(d) {
+  const tema = armarTema(d.club);
+  const AZUL = tema.primary;
   const [logoClub, logoTsmc] = [await descargarLogo(d.club?.logo_url), cargarLogoTsmc()];
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: 'A4', margin: 42, bufferPages: true });
@@ -112,7 +162,7 @@ async function generarPdfAnual(d) {
     const ky = doc.y;
     kpis.forEach((k, i) => {
       const x = L + i * (kw + 8);
-      doc.roundedRect(x, ky, kw, 56, 6).fillAndStroke('#f3f6ff', '#dbe3f5');
+      doc.roundedRect(x, ky, kw, 56, 6).fillAndStroke(tema.tint, tema.border);
       doc.fillColor(GRIS).font('Helvetica-Bold').fontSize(7.5).text(k[0].toUpperCase(), x + 8, ky + 8, { width: kw - 16, lineBreak: false });
       doc.fillColor(AZUL).font('Helvetica-Bold').fontSize(15).text(k[1], x + 8, ky + 21, { width: kw - 16, lineBreak: false, ellipsis: true });
       doc.fillColor(GRIS).font('Helvetica').fontSize(7.5).text(k[2], x + 8, ky + 42, { width: kw - 16, lineBreak: false, ellipsis: true });
@@ -135,12 +185,12 @@ async function generarPdfAnual(d) {
         const h1 = (ing[i] / max) * gh;
         const h2g = (f.gastos_por_mes[i] / max) * gh;
         if (h1 > 0) doc.rect(x, gy + gh - h1, bw, h1).fill(AZUL);
-        if (h2g > 0) doc.rect(x + bw + 2, gy + gh - h2g, bw, h2g).fill('#f59e0b');
+        if (h2g > 0) doc.rect(x + bw + 2, gy + gh - h2g, bw, h2g).fill(tema.serie2);
         doc.fillColor(GRIS).font('Helvetica').fontSize(7.5).text(MESES_C[i], L + i * colW, gy + gh + 4, { width: colW, align: 'center', lineBreak: false });
       }
       doc.rect(L, gy + gh + 20, 8, 8).fill(AZUL);
       doc.fillColor(TEXTO).fontSize(8).text('Ingresos', L + 12, gy + gh + 20, { lineBreak: false });
-      doc.rect(L + 70, gy + gh + 20, 8, 8).fill('#f59e0b');
+      doc.rect(L + 70, gy + gh + 20, 8, 8).fill(tema.serie2);
       doc.fillColor(TEXTO).fontSize(8).text('Gastos', L + 82, gy + gh + 20, { lineBreak: false });
       doc.y = gy + gh + 38;
       const dv = d._derivados || {};
@@ -160,10 +210,10 @@ async function generarPdfAnual(d) {
     // ---------- Resumen final ----------
     h2('Resumen de cierre', AZUL, 230);
     const textoRes = d.resumen.parrafos.join('\n\n');
-    const altoRes = doc.heightOfString(textoRes, { width: W - 28, lineGap: 3 }) + 28;
+    const altoRes = doc.heightOfString(textoRes, { width: W - 28, lineGap: 3 }) + 46;
     asegurar(altoRes + 10);
     const ry = doc.y;
-    doc.roundedRect(L, ry, W, altoRes, 8).fillAndStroke('#f3f6ff', '#c7d4f5');
+    doc.roundedRect(L, ry, W, altoRes, 8).fillAndStroke(tema.tint, tema.border);
     doc.fillColor(TEXTO).font('Helvetica').fontSize(10.5).text(textoRes, L + 14, ry + 14, { width: W - 28, lineGap: 3 });
     doc.y = ry + altoRes + 8;
 

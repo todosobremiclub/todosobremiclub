@@ -41,7 +41,7 @@ function serie12(rows, campo = 'v') {
 
 async function bloqueClubAnual(clubId) {
   const r = await db.query(
-    `SELECT name, logo_url, city, province, payment_due_day,
+    `SELECT name, logo_url, color_primary, color_secondary, color_accent, city, province, payment_due_day,
             COALESCE(whatsapp_habilitado,false) AS whatsapp_habilitado,
             COALESCE(tienda_habilitada,false) AS tienda_habilitada
      FROM clubs WHERE id = $1`,
@@ -439,7 +439,7 @@ async function calcularInformeAnual(clubId, anio) {
   const d = {
     anio,
     generado_at: new Date().toISOString(),
-    club: { nombre: club.name, name: club.name, logo_url: club.logo_url || null, ciudad: club.city || null, provincia: club.province || null },
+    club: { nombre: club.name, name: club.name, logo_url: club.logo_url || null, color_primary: club.color_primary || null, color_secondary: club.color_secondary || null, color_accent: club.color_accent || null, ciudad: club.city || null, provincia: club.province || null },
     finanzas, socios, asistencia, comunicacion, panel,
     morosos, app, datos_incompletos: datosIncompletos, alcance_push: alcancePush,
   };
