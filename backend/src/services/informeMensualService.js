@@ -17,6 +17,7 @@
 // - El criterio de "al día" es el mismo que usa el resto del sistema (día de
 //   corte del club: payment_due_day), ver pagos/socios.
 const db = require('../db');
+const { enviarInformeAdmins } = require('./informeMailService');
 
 const MAX_MOROSOS_LISTADOS = 300;
 const MAX_LISTADO = 300; // tope de filas de los listados del informe (faltas, app, sin pagos)
@@ -102,11 +103,143 @@ async function bloqueSocios(clubId, p) {
     [clubId, p.desde, p.hasta]
   );
   const x = r.rows[0];
+
+  // Altas y bajas del mes con su listado. La baja usa socios.fecha_baja (la
+  // completa un trigger, ver migración 2026-12-09). Si la columna todavía no
+  // existe, las bajas quedan en null y el resto del bloque sigue funcionando.
+  const fila = (s) => ({
+    socio_id: s.id,
+    numero: s.numero_socio,
+    nombre: `${s.apellido || ''} ${s.nombre || ''}`.trim(),
+    actividad: s.actividad || null,
+    fecha: s.fecha ? new Date(s.fecha).toISOString().slice(0, 10) : null,
+  });
+  let listadoAltas = [];
+  try {
+    const ra = await db.query(
+      `SELECT id, numero_socio, nombre, apellido, actividad, fecha_ingreso AS fecha
+       FROM socios WHERE club_id = $1 AND fecha_ingreso >= $2 AND fecha_ingreso < $3
+       ORDER BY fecha_ingreso, apellido, nombre LIMIT 200`,
+      [clubId, p.desde, p.hasta]
+    );
+    listadoAltas = ra.rows.map(fila);
+  } catch (e) { /* sin listado de altas */ }
+  let bajasMes = null;
+  let listadoBajas = [];
+  let bajasTotal = null;
+  try {
+    const rb = await db.query(
+      `SELECT id, numero_socio, nombre, apellido, actividad, fecha_baja AS fecha
+       FROM socios WHERE club_id = $1 AND activo = false AND fecha_baja >= $2 AND fecha_baja < $3
+       ORDER BY fecha_baja, apellido, nombre LIMIT 200`,
+      [clubId, p.desde, p.hasta]
+    );
+    listadoBajas = rb.rows.map(fila);
+    const rc = await db.query(
+      `SELECT COUNT(*)::int AS n FROM socios
+       WHERE club_id = $1 AND activo = false AND fecha_baja >= $2 AND fecha_baja < $3`,
+      [clubId, p.desde, p.hasta]
+    );
+    bajasTotal = rc.rows[0].n;
+    bajasMes = bajasTotal;
+  } catch (e) {
+    console.warn('⚠ informe mensual (bajas):', e.message);
+  }
   return {
     activos: x.activos,
     becados: x.becados,
     altas_mes: x.altas_mes,
+    bajas_mes: bajasMes,
+    saldo_mes: bajasMes === null ? null : x.altas_mes - bajasMes,
+    listado_altas: listadoAltas,
+    listado_bajas: listadoBajas,
     sin_telefono: x.sin_telefono,
+  };
+}
+
+// Socios activos con datos que faltan (teléfono, mail, foto, fecha de nacimiento).
+async function bloqueDatosIncompletos(clubId) {
+  const r = await db.query(
+    `SELECT id, numero_socio, nombre, apellido, actividad, telefono, email, foto_url, fecha_nacimiento
+     FROM socios WHERE club_id = $1 AND activo = true
+     ORDER BY apellido, nombre`,
+    [clubId]
+  );
+  const vacio = (v) => v === null || v === undefined || String(v).trim() === '';
+  const filas = r.rows.map((x) => {
+    const faltan = [];
+    if (vacio(x.telefono)) faltan.push('telefono');
+    if (vacio(x.email)) faltan.push('email');
+    if (vacio(x.foto_url)) faltan.push('foto');
+    if (!x.fecha_nacimiento) faltan.push('nacimiento');
+    return {
+      socio_id: x.id,
+      numero: x.numero_socio,
+      nombre: `${x.apellido || ''} ${x.nombre || ''}`.trim(),
+      actividad: x.actividad || null,
+      telefono: x.telefono || null,
+      faltan,
+    };
+  });
+  const cuenta = (k) => filas.filter((f) => f.faltan.includes(k)).length;
+  const conFaltantes = filas.filter((f) => f.faltan.length > 0);
+  return {
+    total_activos: filas.length,
+    sin_telefono: cuenta('telefono'),
+    sin_email: cuenta('email'),
+    sin_foto: cuenta('foto'),
+    sin_nacimiento: cuenta('nacimiento'),
+    con_algun_faltante: conFaltantes.length,
+    listado_truncado: conFaltantes.length > MAX_LISTADO,
+    listado: conFaltantes.slice(0, MAX_LISTADO),
+  };
+}
+
+// Alcance real de las notificaciones: socios activos con al menos un celular
+// registrado (tabla dispositivos_push) y resumen de los envíos del mes.
+async function bloqueAlcancePush(clubId, p) {
+  const r = await db.query(
+    `SELECT s.id, s.numero_socio, s.nombre, s.apellido, s.actividad, s.telefono,
+            EXISTS (SELECT 1 FROM dispositivos_push d
+                    WHERE d.socio_id = s.id AND d.club_id = s.club_id AND d.activo = true) AS con_push,
+            EXISTS (SELECT 1 FROM dispositivos_push d
+                    WHERE d.socio_id = s.id AND d.club_id = s.club_id AND d.activo = true
+                      AND d.last_seen_at >= NOW() - INTERVAL '30 days') AS visto_30d
+     FROM socios s WHERE s.club_id = $1 AND s.activo = true
+     ORDER BY s.apellido, s.nombre`,
+    [clubId]
+  );
+  const total = r.rows.length;
+  const con = r.rows.filter((x) => x.con_push);
+  const sin = r.rows.filter((x) => !x.con_push);
+  let envios = null;
+  try {
+    const e = await db.query(
+      `SELECT COUNT(*) FILTER (WHERE push_total > 0)::int AS notificaciones,
+              COALESCE(SUM(push_total),0)::int AS total,
+              COALESCE(SUM(push_ok),0)::int AS ok
+       FROM notificaciones
+       WHERE club_id = $1 AND activo = true AND sent_at IS NOT NULL
+         AND created_at >= $2 AND created_at < $3`,
+      [clubId, p.desde, p.hasta]
+    );
+    envios = e.rows[0];
+  } catch (err) { /* columnas de resumen push todavía no migradas */ }
+  return {
+    socios_activos: total,
+    con_push: con.length,
+    pct_con_push: pct(con.length, total),
+    vistos_30_dias: r.rows.filter((x) => x.visto_30d).length,
+    sin_push: sin.length,
+    sin_push_truncado: sin.length > MAX_LISTADO,
+    listado_sin_push: sin.slice(0, MAX_LISTADO).map((x) => ({
+      socio_id: x.id,
+      numero: x.numero_socio,
+      nombre: `${x.apellido || ''} ${x.nombre || ''}`.trim(),
+      actividad: x.actividad || null,
+      telefono: x.telefono || null,
+    })),
+    envios_mes: envios,
   };
 }
 
@@ -524,6 +657,28 @@ function armarAlertas(inf, anterior) {
       );
     }
   }
+  const so = inf.socios;
+  if (so && so.bajas_mes !== null && so.bajas_mes !== undefined && so.bajas_mes >= 3 && so.bajas_mes > so.altas_mes) {
+    add('media', `El club perdió socios este mes: ${so.bajas_mes} baja(s) contra ${so.altas_mes} alta(s) (saldo ${so.saldo_mes}).`, 'socios', { tipo: 'detalle', clave: 'altas_bajas' });
+  }
+  const di = inf.datos_incompletos;
+  if (di && di.con_algun_faltante > 0 && (di.sin_telefono > 0 || di.sin_foto > 0 || di.sin_email > 0)) {
+    add(
+      'info',
+      `${di.con_algun_faltante} socio(s) tienen datos incompletos (sin teléfono: ${di.sin_telefono}, sin foto: ${di.sin_foto}, sin mail: ${di.sin_email}). Sin teléfono no les llega WhatsApp y sin foto el carnet queda incompleto.`,
+      'socios',
+      { tipo: 'detalle', clave: 'incompletos' }
+    );
+  }
+  const alp = inf.alcance_push;
+  if (alp && alp.socios_activos >= 20 && alp.pct_con_push !== null && alp.pct_con_push < 50) {
+    add(
+      'info',
+      `Solo el ${alp.pct_con_push}% de los socios activos puede recibir notificaciones en el celular (${alp.con_push} de ${alp.socios_activos}). Mirá quiénes no.`,
+      'notificaciones',
+      { tipo: 'detalle', clave: 'push' }
+    );
+  }
   if (pn && pn.acciones === 0) {
     add('info', 'No hubo actividad en el panel este mes.', null);
   }
@@ -549,7 +704,7 @@ async function calcularInforme(clubId, periodo) {
   const club = await bloqueClub(clubId);
   if (!club) throw new Error('Club no encontrado');
 
-  const [socios, finanzas, morosos, asistencia, comunicacion, app, panel, rAnt] = await Promise.all([
+  const [socios, finanzas, morosos, asistencia, comunicacion, app, panel, datosIncompletos, alcancePush, rAnt] = await Promise.all([
     seguro('socios', () => bloqueSocios(clubId, p)),
     seguro('finanzas', () => bloqueFinanzas(clubId, p, pAnt)),
     seguro('morosos', () => bloqueMorosos(clubId)),
@@ -557,6 +712,8 @@ async function calcularInforme(clubId, periodo) {
     seguro('comunicacion', () => bloqueComunicacion(clubId, p, club.whatsapp_habilitado)),
     seguro('app', () => bloqueApp(clubId)),
     seguro('panel', () => bloquePanel(clubId, p)),
+    seguro('datos incompletos', () => bloqueDatosIncompletos(clubId)),
+    seguro('alcance push', () => bloqueAlcancePush(clubId, p)),
     seguro('informe anterior', () =>
       db.query(`SELECT datos FROM informes_mensuales WHERE club_id = $1 AND periodo = $2`, [clubId, pAnt.periodo])
     ),
@@ -565,7 +722,7 @@ async function calcularInforme(clubId, periodo) {
   const anterior = rAnt && rAnt.rows[0] ? rAnt.rows[0].datos : null;
 
   const informe = {
-    version: 2,
+    version: 3,
     periodo: p.periodo,
     parcial: p.periodo === periodoActual(), // mes en curso: números hasta hoy
     generado_at: new Date().toISOString(),
@@ -583,6 +740,8 @@ async function calcularInforme(clubId, periodo) {
     comunicacion,
     app,
     panel,
+    datos_incompletos: datosIncompletos,
+    alcance_push: alcancePush,
     // variación de la app contra el informe del mes anterior (si existe)
     app_variacion_pct_30d:
       app && anterior && anterior.app && anterior.app.pct_30_dias !== null && app.pct_30_dias !== null
@@ -629,8 +788,11 @@ async function procesarInformesMensuales() {
     let n = 0;
     for (const row of r.rows) {
       try {
-        await generarYGuardar(row.id, periodo);
+        const informe = await generarYGuardar(row.id, periodo);
         n++;
+        // Mail a los admin con el PDF (solo cuando el worker genera el informe, o
+        // sea una vez por club y mes; regenerar a mano NO vuelve a mandar mail).
+        await enviarInformeAdmins(row.id, informe);
       } catch (e) {
         console.error(`❌ Informe mensual club ${row.id} (${periodo}):`, e.message);
       }

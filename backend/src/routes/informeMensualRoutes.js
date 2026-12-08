@@ -5,6 +5,7 @@ const express = require('express');
 const db = require('../db');
 const requireAuth = require('../middleware/requireAuth');
 const svc = require('../services/informeMensualService');
+const { generarPdfInforme } = require('../services/informePdfService');
 
 const router = express.Router();
 
@@ -69,6 +70,30 @@ router.get('/:clubId/informes-mensuales/:periodo', requireAuth, requireInformeAc
   } catch (e) {
     console.error('❌ GET informe mensual:', e);
     res.status(500).json({ ok: false, error: 'No se pudo cargar el informe' });
+  }
+});
+
+// PDF del informe (para descargar). Para el mes en curso se calcula en el momento.
+router.get('/:clubId/informes-mensuales/:periodo/pdf', requireAuth, requireInformeAccess, async (req, res) => {
+  try {
+    const { clubId } = req.params;
+    const periodo = req.params.periodo === 'actual' ? svc.periodoActual() : req.params.periodo;
+    if (!svc.parsePeriodo(periodo)) return res.status(400).json({ ok: false, error: 'Período inválido' });
+    let informe;
+    if (periodo === svc.periodoActual()) {
+      informe = await svc.calcularInforme(clubId, periodo);
+    } else {
+      const r = await db.query(`SELECT datos FROM informes_mensuales WHERE club_id = $1 AND periodo = $2`, [clubId, periodo]);
+      if (!r.rows[0]) return res.status(404).json({ ok: false, error: 'No hay informe para ese período' });
+      informe = r.rows[0].datos;
+    }
+    const pdf = await generarPdfInforme(informe);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="informe-${periodo}.pdf"`);
+    res.send(pdf);
+  } catch (e) {
+    console.error('❌ GET informe mensual pdf:', e);
+    res.status(500).json({ ok: false, error: 'No se pudo generar el PDF' });
   }
 });
 

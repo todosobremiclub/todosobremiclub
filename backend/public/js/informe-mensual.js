@@ -234,6 +234,81 @@
     );
   }
 
+  const ETQ_FALTAN = { telefono: 'Teléfono', email: 'Mail', foto: 'Foto', nacimiento: 'Fecha de nac.' };
+
+  function detalleAltasBajas() {
+    const s = INF_ACTUAL.socios;
+    if (!s || s.bajas_mes === null || s.bajas_mes === undefined) {
+      return abrirDetalle('Altas y bajas', '<p>Todavía no hay registro de bajas para este informe. Un administrador puede presionar <b>🔄 Regenerar</b> una vez aplicada la actualización de la base.</p>');
+    }
+    const tabla2 = (filas, vacio) => (filas.length
+      ? tablaSocios([{ t: 'N°', v: (f) => f.numero }, { t: 'Socio', v: (f) => f.nombre }, { t: 'Actividad', v: (f) => f.actividad }, { t: 'Fecha', v: (f) => f.fecha }], filas)
+      : `<p style="color:#6b7280;">${vacio}</p>`);
+    abrirDetalle(
+      'Altas y bajas del mes',
+      `<p style="margin:0 0 8px;">Altas: <b>${s.altas_mes}</b> · Bajas: <b>${s.bajas_mes}</b> · Saldo: <b>${s.saldo_mes > 0 ? '+' : ''}${s.saldo_mes}</b></p>
+       <h4 style="margin:12px 0 4px;color:#111827;">Bajas (socios desactivados)</h4>${tabla2(s.listado_bajas || [], 'No hubo bajas este mes.')}
+       <h4 style="margin:14px 0 4px;color:#111827;">Altas</h4>${tabla2(s.listado_altas || [], 'No hubo altas este mes.')}
+       <p style="color:#6b7280;font-size:12px;margin-top:10px;">La fecha de baja se registra desde que se aplicó esta mejora; en los socios que ya estaban inactivos es aproximada.</p>`
+    );
+  }
+
+  function detalleIncompletos() {
+    const d = INF_ACTUAL.datos_incompletos;
+    if (!d) return abrirDetalle('Datos incompletos', sinDatosViejo());
+    const lista = d.listado || [];
+    abrirDetalle(
+      `Socios con datos incompletos (${d.con_algun_faltante})`,
+      `<p style="margin:0 0 4px;">Sin teléfono: <b>${d.sin_telefono}</b> · sin mail: <b>${d.sin_email}</b> · sin foto: <b>${d.sin_foto}</b> · sin fecha de nacimiento: <b>${d.sin_nacimiento}</b>.</p>
+       <p style="margin:0 0 4px;color:#4b5563;">Sin teléfono no llega WhatsApp y sin foto el carnet queda incompleto. Podés completarlos desde la sección Socios, o pedirles que actualicen sus datos desde el formulario del club.</p>
+       <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0;"><select id="imFiltroInc" style="padding:6px 8px;border:1px solid #d1d5db;border-radius:8px;background:#fff;color:#111827;">
+         <option value="">Todos los que tienen algo sin cargar</option><option value="telefono">Solo sin teléfono</option><option value="email">Solo sin mail</option><option value="foto">Solo sin foto</option><option value="nacimiento">Solo sin fecha de nacimiento</option></select>
+         <button type="button" id="imCsvInc" style="border:0;background:#2563eb;color:#fff;border-radius:8px;padding:7px 12px;cursor:pointer;">⬇️ Descargar Excel (CSV)</button>
+         <button type="button" id="imIrSociosInc" style="border:0;background:#f3f4f6;color:#111827;border-radius:8px;padding:7px 12px;cursor:pointer;">Ir a Socios</button></div>
+       <div id="imTablaInc"></div>
+       ${d.listado_truncado ? `<p style="color:#6b7280;">Se muestran los primeros ${lista.length}.</p>` : ''}`,
+      (b) => {
+        const filtrar = () => {
+          const k = b.querySelector('#imFiltroInc').value;
+          return k ? lista.filter((f) => f.faltan.includes(k)) : lista;
+        };
+        const pintar = () => {
+          const filas = filtrar();
+          b.querySelector('#imTablaInc').innerHTML = filas.length
+            ? tablaSocios([{ t: 'N°', v: (f) => f.numero }, { t: 'Socio', v: (f) => f.nombre }, { t: 'Actividad', v: (f) => f.actividad }, { t: 'Falta cargar', v: (f) => f.faltan.map((x) => ETQ_FALTAN[x] || x).join(', ') }], filas)
+            : '<p>No hay socios con ese criterio.</p>';
+        };
+        b.querySelector('#imFiltroInc').addEventListener('change', pintar);
+        b.querySelector('#imCsvInc').addEventListener('click', () =>
+          descargarCSV(`datos-incompletos-${PERIODO_ACTUAL}.csv`, ['N°', 'Socio', 'Actividad', 'Falta cargar', 'Teléfono'],
+            filtrar().map((f) => [f.numero, f.nombre, f.actividad, f.faltan.map((x) => ETQ_FALTAN[x] || x).join(', '), f.telefono])));
+        b.querySelector('#imIrSociosInc').addEventListener('click', () => { cerrarDetalle(); document.querySelector('[data-section="socios"]')?.click(); });
+        pintar();
+      }
+    );
+  }
+
+  function detallePush() {
+    const al = INF_ACTUAL.alcance_push;
+    if (!al) return abrirDetalle('Alcance de las notificaciones', sinDatosViejo());
+    const lista = al.listado_sin_push || [];
+    const env = al.envios_mes;
+    abrirDetalle(
+      'Alcance de las notificaciones',
+      `<p style="margin:0 0 8px;"><b>${al.con_push}</b> de ${al.socios_activos} socios activos (${pct(al.pct_con_push)}) tienen un celular registrado para recibir notificaciones; <b>${al.vistos_30_dias}</b> abrieron la app en los últimos 30 días.</p>
+       ${env && env.total > 0 ? `<p style="margin:0 0 8px;">Notificaciones del mes: se enviaron a <b>${env.ok}</b> de ${env.total} celulares registrados.</p>` : ''}
+       <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:10px 12px;margin-bottom:10px;">
+         Los socios que no aparecen como registrados <b>no se enteran de lo que mandás por la app</b>. El celular se registra cuando el socio inicia sesión en la versión más nueva de la app. Pedile que la actualice y abra, y mientras tanto avisale por WhatsApp.
+       </div>
+       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;"><button type="button" id="imCsvPush" style="border:0;background:#2563eb;color:#fff;border-radius:8px;padding:7px 12px;cursor:pointer;">⬇️ Descargar lista (CSV)</button></div>
+       <h4 style="margin:6px 0;color:#111827;">Socios sin celular registrado (${al.sin_push})</h4>
+       ${lista.length ? tablaSocios([{ t: 'N°', v: (f) => f.numero }, { t: 'Socio', v: (f) => f.nombre }, { t: 'Actividad', v: (f) => f.actividad }, colWa], lista) : '<p>Todos los socios tienen un celular registrado. 👏</p>'}
+       ${al.sin_push_truncado ? `<p style="color:#6b7280;">Se muestran los primeros ${lista.length}.</p>` : ''}`,
+      (b) => b.querySelector('#imCsvPush').addEventListener('click', () =>
+        descargarCSV(`sin-notificaciones-${PERIODO_ACTUAL}.csv`, ['N°', 'Socio', 'Actividad', 'Teléfono'], lista.map((f) => [f.numero, f.nombre, f.actividad, f.telefono])))
+    );
+  }
+
   function irANotiFaltaPago() {
     window.__notiPrefill = { ...NOTI_PREFILL_FALTA_PAGO };
     document.querySelector('[data-section="notificaciones"]')?.click();
@@ -245,6 +320,9 @@
     if (accion === 'detalle:sin_pagos') return detalleSinPagos();
     if (accion === 'detalle:faltas') return detalleFaltas();
     if (accion === 'detalle:app') return detalleApp();
+    if (accion === 'detalle:altas_bajas') return detalleAltasBajas();
+    if (accion === 'detalle:incompletos') return detalleIncompletos();
+    if (accion === 'detalle:push') return detallePush();
   }
 
   function botonAlerta(a) {
@@ -280,7 +358,7 @@
     // Resumen
     const s = inf.socios, f = inf.finanzas, m = inf.morosos, ap = inf.app;
     out.push('<div class="im-grid">' + [
-      s ? card('Socios activos', s.activos, `${s.altas_mes} alta(s) este mes`) : '',
+      s ? card('Socios activos', s.activos, `${s.altas_mes} alta(s)${s.bajas_mes !== null && s.bajas_mes !== undefined ? ` · ${s.bajas_mes} baja(s) · saldo ${s.saldo_mes > 0 ? '+' : ''}${s.saldo_mes}` : ' este mes'}`) : '',
       f ? card('Cuotas cobradas', money(f.cuotas_cobradas), f.variacion_cuotas_pct !== null ? `${f.variacion_cuotas_pct > 0 ? '+' : ''}${f.variacion_cuotas_pct}% vs mes anterior` : `${f.cuotas_cantidad} pago(s)`) : '',
       f ? card('Resultado del mes', money(f.resultado), `Ingresos ${money(f.ingresos_totales)} − gastos ${money(f.gastos)}`) : '',
       m ? card('Deben 2 o más cuotas', m.deben_2_o_mas, `${pct(m.pct_al_dia)} de los socios con pagos está al día`) : '',
@@ -325,6 +403,24 @@
         <p style="margin-top:10px"><button class="btn" data-detalle="app">Ver listado y recomendaciones</button></p>
       </div>`);
     } else out.push(bloqueNoDisponible('App del socio'));
+
+    // Altas y bajas / datos incompletos / alcance de notificaciones
+    const di = inf.datos_incompletos, al = inf.alcance_push;
+    if (s && s.bajas_mes !== null && s.bajas_mes !== undefined) {
+      out.push(`<div class="im-block"><h3>👥 Altas y bajas</h3>
+        <p class="im-muted">Altas: <b>${s.altas_mes}</b> · Bajas: <b>${s.bajas_mes}</b> · Saldo del mes: <b>${s.saldo_mes > 0 ? '+' : ''}${s.saldo_mes}</b>. <button class="btn" data-detalle="altas_bajas">Ver quiénes</button></p></div>`);
+    }
+    if (di) {
+      out.push(`<div class="im-block"><h3>🧾 Datos de los socios</h3>
+        <p class="im-muted"><b>${di.con_algun_faltante}</b> de ${di.total_activos} socios activos tienen algo sin cargar: sin teléfono <b>${di.sin_telefono}</b> · sin mail <b>${di.sin_email}</b> · sin foto <b>${di.sin_foto}</b> · sin fecha de nacimiento <b>${di.sin_nacimiento}</b>.
+        ${di.con_algun_faltante ? '<button class="btn" data-detalle="incompletos">Ver listado</button>' : ''}</p></div>`);
+    }
+    if (al) {
+      out.push(`<div class="im-block"><h3>🔔 Alcance de las notificaciones</h3>
+        <p class="im-muted"><b>${al.con_push}</b> de ${al.socios_activos} socios activos (${pct(al.pct_con_push)}) tienen un celular registrado para recibirlas.
+        <button class="btn" data-detalle="push">Ver quiénes no</button></p>
+        <div class="im-bar"><span style="width:${al.pct_con_push || 0}%"></span></div></div>`);
+    }
 
     // Panel
     const p = inf.panel;
@@ -375,6 +471,26 @@
       data.informes.map((i) => `<option value="${esc(i.periodo)}">${esc(nombrePeriodo(i.periodo))}</option>`).join('');
     sel.addEventListener('change', () => cargar(sel.value));
     $('imImprimir').addEventListener('click', () => window.print());
+    $('imPdf')?.addEventListener('click', async () => {
+      const btn = $('imPdf');
+      const orig = btn.textContent;
+      btn.disabled = true; btn.textContent = 'Generando…';
+      try {
+        const token = localStorage.getItem('token');
+        const res = await fetch(`${base}/${sel.value}/pdf`, { headers: { Authorization: 'Bearer ' + token } });
+        if (!res.ok) throw new Error('No se pudo generar el PDF');
+        const blob = await res.blob();
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `informe-${sel.value === 'actual' ? 'mes-en-curso' : sel.value}.pdf`;
+        document.body.appendChild(a); a.click();
+        setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+      } catch (e) {
+        alert(e.message || 'No se pudo descargar el PDF');
+      } finally {
+        btn.disabled = false; btn.textContent = orig;
+      }
+    });
     $('imRegenerar').addEventListener('click', async () => {
       if (!confirm('Se recalcula este informe con los datos de hoy. ¿Continuar?')) return;
       $('imEstado').textContent = 'Regenerando…';
