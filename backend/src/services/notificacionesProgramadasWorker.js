@@ -21,6 +21,8 @@ async function procesarNotificacionesProgramadas() {
       FROM notificaciones_programadas
       WHERE activo = true
         AND proxima_ejecucion <= NOW()
+        -- clubes dados de baja: no se envían avisos automáticos
+        AND NOT EXISTS (SELECT 1 FROM clubs c WHERE c.id = notificaciones_programadas.club_id AND c.estado = 'baja')
       ORDER BY proxima_ejecucion ASC
       LIMIT 200
       `

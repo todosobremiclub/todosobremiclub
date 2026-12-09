@@ -78,7 +78,8 @@ async function construirSesionApp(socio) {
       transferencia_alias,
       transferencia_titular,
       tienda_habilitada,
-      espacios_habilitado
+      espacios_habilitado,
+      estado
 
     FROM clubs
     WHERE id = $1
@@ -94,6 +95,13 @@ async function construirSesionApp(socio) {
   }
 
   const club = rClub.rows[0];
+
+  // ✅ NUEVO: club dado de baja desde el Super Admin -> los socios no pueden ingresar
+  if (club.estado === 'baja') {
+    const err = new Error('El club no se encuentra habilitado en este momento. Comunicate con la administración del club.');
+    err.status = 403;
+    throw err;
+  }
 
   // Último pago (convertido a índice de meses para comparar correctamente)
   // Ejemplo: 2026-03 => idx = 2026*12 + 3

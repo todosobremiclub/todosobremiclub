@@ -56,6 +56,7 @@ async function procesarAvisosCumpleanos() {
              (NOW() AT TIME ZONE '${TZ}')::date AS hoy
         FROM socios s
        WHERE s.activo = true
+         AND NOT EXISTS (SELECT 1 FROM clubs c WHERE c.id = s.club_id AND c.estado = 'baja')
          AND s.fecha_nacimiento IS NOT NULL
          AND COALESCE(TRIM(s.actividad), '') <> ''
          AND EXTRACT(MONTH FROM s.fecha_nacimiento) = EXTRACT(MONTH FROM (NOW() AT TIME ZONE '${TZ}'))

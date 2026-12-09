@@ -145,6 +145,8 @@ app.use('/club', require('./routes/tiendaRoutes')); // ✅ NUEVO: Tienda Online 
 app.use('/club', require('./routes/espaciosRoutes')); // ✅ NUEVO: Espacios y Clases (recursos, disponibilidad, turnos; panel admin)
 app.use('/club', require('./routes/informeMensualRoutes')); // ✅ NUEVO: Informe mensual de uso de la plataforma (panel)
 
+// ✅ NUEVO: si el club está en estado "baja", sus socios no pueden usar la app (ver middleware/bloquearClubBaja.js)
+app.use('/app', require('./middleware/bloquearClubBaja'));
 app.use('/app', appTransferRoutes);
 // 🔒 Seguridad (F-01): /admin/payments/transfer/* quedó DESACTIVADO. No verificaba el club
 // (un admin de un club podía operar transferencias de otros). Panel y app usan
