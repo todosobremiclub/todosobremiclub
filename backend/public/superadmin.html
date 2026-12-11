@@ -898,6 +898,17 @@
               <option value="asistencias">asistencias</option>
             </select>
 
+            <div id="clubUser_avisos_wrap" style="margin:10px 0;">
+              <label style="display:flex; align-items:center; gap:8px; font-weight:600;">
+                <input type="checkbox" id="clubUser_avisos" checked style="width:auto; margin:0;">
+                Recibe por mail los avisos de pendientes nuevos
+              </label>
+              <div style="font-size:12px; opacity:.75; margin-top:4px;">
+                Solo aplica al rol admin: postulaciones, actualizaciones de datos, fotos, transferencias y reservas que generan los socios.
+                Si está activado recibe todos; si no, ninguno.
+              </div>
+            </div>
+
             <div style="display:flex; gap:10px;">
               <button id="clubUserSubmitBtn" class="primary" type="submit">Guardar usuario</button>
               <button id="clubUserCancelBtn" type="button">Cancelar</button>
@@ -913,6 +924,7 @@
               <th>Email</th>
               <th>Rol</th>
               <th>Estado</th>
+              <th>Avisos de pendientes</th>
               <th>Acciones</th>
             </tr>
           </thead>

@@ -133,7 +133,7 @@ const CLUB_ROLE_OPTIONS = [
     if (!rows.length) {
       tbody.innerHTML = `
         <tr>
-          <td colspan="4" style="color:#6b7280;">
+          <td colspan="5" style="color:#6b7280;">
             No hay usuarios asignados a este club.
           </td>
         </tr>
@@ -154,6 +154,14 @@ const CLUB_ROLE_OPTIONS = [
         <td>${escapeHtml(u.email || '')}</td>
         <td>${escapeHtml(roleTxt)}</td>
         <td>${escapeHtml(estadoTxt)}</td>
+        <td>${
+          roleObj?.role === 'admin'
+            ? `<button data-act="avisos" data-id="${escapeHtml(String(u.id))}" data-on="${roleObj.recibe_avisos_pendientes === false ? '0' : '1'}"
+                 style="border:none;border-radius:6px;padding:4px 10px;color:#fff;background:${roleObj.recibe_avisos_pendientes === false ? '#6b7280' : '#16a34a'};">
+                 ${roleObj.recibe_avisos_pendientes === false ? '✉️ No recibe' : '✉️ Recibe'}
+               </button>`
+            : '<span style="color:#9ca3af;">—</span>'
+        }</td>
         <td style="white-space:nowrap;">
           <button data-act="edit" data-id="${escapeHtml(String(u.id))}">Editar</button>
           <button data-act="toggle" data-id="${escapeHtml(String(u.id))}" data-active="${u.is_active ? '1' : '0'}">
@@ -198,7 +206,15 @@ const CLUB_ROLE_OPTIONS = [
     $('clubUserForm')?.reset();
     if ($('clubUser_id')) $('clubUser_id').value = '';
     if ($('clubUser_role')) $('clubUser_role').value = 'admin';
+    if ($('clubUser_avisos')) $('clubUser_avisos').checked = true;
+    actualizarVisibilidadAvisos();
     showMsg('clubUserMsg', '', true);
+  }
+
+  // El aviso de pendientes solo aplica al rol admin
+  function actualizarVisibilidadAvisos() {
+    const wrap = $('clubUser_avisos_wrap');
+    if (wrap) wrap.style.display = $('clubUser_role')?.value === 'admin' ? '' : 'none';
   }
 
   function fillFormForEdit(userId) {
@@ -214,6 +230,8 @@ const CLUB_ROLE_OPTIONS = [
     $('clubUser_email').value = u.email || '';
     $('clubUser_password').value = '';
     $('clubUser_role').value = roleObj?.role || 'staff';
+    if ($('clubUser_avisos')) $('clubUser_avisos').checked = roleObj?.recibe_avisos_pendientes !== false;
+    actualizarVisibilidadAvisos();
 
     openClubUserForm(true);
   }
@@ -241,7 +259,7 @@ if (!CLUB_ROLE_OPTIONS.includes(role)) {
     const payload = {
   email,
   is_active: true, // ✅ por defecto activo
-  assignments: [{ club_id: activeClubUsersId, role }],
+  assignments: [{ club_id: activeClubUsersId, role, recibe_avisos_pendientes: $('clubUser_avisos') ? $('clubUser_avisos').checked : true }],
 };
 
     if (full_name) payload.full_name = full_name;
@@ -292,6 +310,23 @@ if (!CLUB_ROLE_OPTIONS.includes(role)) {
 
     if (!res.ok || !data.ok) {
       alert(data.error || 'Error cambiando estado');
+      return;
+    }
+
+    await ensureUsersLoaded(true);
+    renderUsersForActiveClub();
+  }
+
+  async function toggleAvisos(userId, estabaActivado) {
+    const res = await fetchAuth(`/admin/users/${userId}/avisos-pendientes`, {
+      method: 'PATCH',
+      json: true,
+      body: JSON.stringify({ club_id: activeClubUsersId, recibe: !estabaActivado }),
+    });
+    const data = await safeJson(res);
+
+    if (!res.ok || !data.ok) {
+      alert(data.error || 'Error cambiando el aviso de pendientes');
       return;
     }
 
@@ -352,6 +387,7 @@ if (!CLUB_ROLE_OPTIONS.includes(role)) {
     });
 
     $('clubUserForm')?.addEventListener('submit', submitClubUserForm);
+    $('clubUser_role')?.addEventListener('change', actualizarVisibilidadAvisos);
 
     // Acciones en la tabla (editar / toggle / delete)
     $('clubUsersTableBody')?.addEventListener('click', async (ev) => {
@@ -368,6 +404,10 @@ if (!CLUB_ROLE_OPTIONS.includes(role)) {
       if (act === 'toggle') {
         const isActive = btn.dataset.active === '1';
         await toggleUser(id, isActive);
+        return;
+      }
+      if (act === 'avisos') {
+        await toggleAvisos(id, btn.dataset.on === '1');
         return;
       }
       if (act === 'del') {

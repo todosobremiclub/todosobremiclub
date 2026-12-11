@@ -45,6 +45,13 @@ const ROLE_LABELS = {
   asistencias: 'Asistencias'
 };
 
+// ✅ NUEVO: flag "recibe avisos de pendientes por mail" de una asignación.
+// Devuelve true/false si vino en el request, o null para no tocar el valor actual
+// (al crear una asignación nueva, null equivale al valor por defecto: true).
+function avisoFlag(a) {
+  return typeof a?.recibe_avisos_pendientes === 'boolean' ? a.recibe_avisos_pendientes : null;
+}
+
 function roleLabel(role) {
   return ROLE_LABELS[role] || role;
 }
@@ -202,7 +209,8 @@ router.get('/', requireAuth, requireRole('superadmin'), async (_req, res) => {
           json_build_object(
             'club_id', uc.club_id,
             'club_name', c.name,
-            'role', uc.role
+            'role', uc.role,
+            'recibe_avisos_pendientes', uc.recibe_avisos_pendientes
           )
         ) AS roles
       FROM users u
@@ -251,10 +259,12 @@ router.post('/', requireAuth, requireRole('superadmin'), async (req, res) => {
         if (!a?.club_id || !a?.role) continue;
 
         await db.query(
-          `INSERT INTO user_clubs (user_id, club_id, role)
-           VALUES ($1,$2,$3)
-           ON CONFLICT (user_id, club_id) DO UPDATE SET role = EXCLUDED.role`,
-          [existingUserId, a.club_id, a.role]
+          `INSERT INTO user_clubs (user_id, club_id, role, recibe_avisos_pendientes)
+           VALUES ($1,$2,$3, COALESCE($4, true))
+           ON CONFLICT (user_id, club_id) DO UPDATE
+             SET role = EXCLUDED.role,
+                 recibe_avisos_pendientes = COALESCE($4, user_clubs.recibe_avisos_pendientes)`,
+          [existingUserId, a.club_id, a.role, avisoFlag(a)]
         );
         asignacionesAplicadas.push(a);
       }
@@ -295,9 +305,9 @@ router.post('/', requireAuth, requireRole('superadmin'), async (req, res) => {
       if (!a?.club_id || !a?.role) continue;
 
       await db.query(
-        `INSERT INTO user_clubs (user_id, club_id, role)
-         VALUES ($1,$2,$3)`,
-        [userId, a.club_id, a.role]
+        `INSERT INTO user_clubs (user_id, club_id, role, recibe_avisos_pendientes)
+         VALUES ($1,$2,$3, COALESCE($4, true))`,
+        [userId, a.club_id, a.role, avisoFlag(a)]
       );
       asignacionesAplicadas.push(a);
     }
@@ -374,10 +384,12 @@ router.put('/:id', requireAuth, requireRole('superadmin'), async (req, res) => {
         if (!a?.club_id || !a?.role) continue;
 
         await db.query(
-          `INSERT INTO user_clubs (user_id, club_id, role)
-           VALUES ($1,$2,$3)
-           ON CONFLICT (user_id, club_id) DO UPDATE SET role = EXCLUDED.role`,
-          [id, a.club_id, a.role]
+          `INSERT INTO user_clubs (user_id, club_id, role, recibe_avisos_pendientes)
+           VALUES ($1,$2,$3, COALESCE($4, true))
+           ON CONFLICT (user_id, club_id) DO UPDATE
+             SET role = EXCLUDED.role,
+                 recibe_avisos_pendientes = COALESCE($4, user_clubs.recibe_avisos_pendientes)`,
+          [id, a.club_id, a.role, avisoFlag(a)]
         );
       }
     }
@@ -413,6 +425,32 @@ router.patch('/:id/active', requireAuth, requireRole('superadmin'), async (req, 
     res.json({ ok: true, user: r.rows[0] });
   } catch (e) {
     console.error('❌ toggle user active', e);
+    res.status(500).json({ ok: false, error: e.message });
+  }
+});
+
+// ================== ✅ AVISOS DE PENDIENTES POR MAIL (NUEVO) ==================
+// PATCH /admin/users/:id/avisos-pendientes
+// body: { club_id, recibe: boolean }
+// Activa/desactiva, para ese usuario en ese club, el mail de "hay un pendiente nuevo".
+router.patch('/:id/avisos-pendientes', requireAuth, requireRole('superadmin'), async (req, res) => {
+  const { id } = req.params;
+  const { club_id, recibe } = req.body || {};
+
+  try {
+    if (!club_id || typeof recibe !== 'boolean') {
+      return res.status(400).json({ ok: false, error: 'Faltan club_id o recibe (boolean)' });
+    }
+    const r = await db.query(
+      `UPDATE user_clubs SET recibe_avisos_pendientes = $1
+       WHERE user_id = $2 AND club_id = $3
+       RETURNING user_id, club_id, recibe_avisos_pendientes`,
+      [recibe, id, club_id]
+    );
+    if (!r.rowCount) return res.status(404).json({ ok: false, error: 'El usuario no está asignado a ese club' });
+    res.json({ ok: true, asignacion: r.rows[0] });
+  } catch (e) {
+    console.error('❌ toggle avisos pendientes', e);
     res.status(500).json({ ok: false, error: e.message });
   }
 });

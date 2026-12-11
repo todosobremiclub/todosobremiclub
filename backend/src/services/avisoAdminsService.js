@@ -60,16 +60,27 @@ const TIPOS = {
 };
 
 async function obtenerAdminsDelClub(clubId) {
-  const r = await db.query(
+  // Solo los admin con el aviso habilitado (user_clubs.recibe_avisos_pendientes,
+  // se configura por usuario desde el Super Admin). Si la columna todavía no
+  // existe (migración sin correr), se mantiene el comportamiento anterior.
+  const consulta = (filtroAviso) => db.query(
     `SELECT u.email, u.full_name
        FROM user_clubs uc
        JOIN users u ON u.id = uc.user_id
       WHERE uc.club_id = $1
         AND uc.role = 'admin'
         AND u.is_active = true
+        ${filtroAviso}
         AND u.email IS NOT NULL AND u.email <> ''`,
     [clubId]
   );
+  let r;
+  try {
+    r = await consulta('AND COALESCE(uc.recibe_avisos_pendientes, true) = true');
+  } catch (e) {
+    if (e && e.code === '42703') r = await consulta('');
+    else throw e;
+  }
   const vistos = new Set();
   return r.rows.filter((u) => {
     const k = String(u.email).trim().toLowerCase();
