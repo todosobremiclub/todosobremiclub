@@ -8,6 +8,15 @@ const app = express();
 app.set('trust proxy', Number(process.env.TRUST_PROXY_HOPS ?? 1));
 app.disable('x-powered-by');
 
+// ⚡ Rendimiento: comprime (gzip) las respuestas de más de 1 KB (JSON de noticias, cumpleaños,
+// pagos, páginas del panel, etc.). Baja mucho lo que viaja por el celular. Si el paquete
+// todavía no está instalado, el servidor arranca igual y solo avisa por consola.
+try {
+  app.use(require('compression')({ threshold: 1024 }));
+} catch (e) {
+  console.warn('⚠ compression no está instalado (npm install compression): respuestas sin comprimir.');
+}
+
 const { crearLimitador } = require('./middleware/rateLimit');
 // Formulario "pedí una demo" (público, manda un mail): 5 pedidos por hora por IP.
 const limitarDemo = crearLimitador({
