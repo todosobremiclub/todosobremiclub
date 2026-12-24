@@ -115,12 +115,36 @@ router.post('/:clubId/config/categorias', requireAuth, requireClubAccess, async 
     const { desde, hasta } = validarRango(edad_desde, edad_hasta);
     await assertSinSuperposicion(db, { clubId, desde, hasta });
 
-    const r = await db.query(
-      `INSERT INTO categorias_deportivas (id, club_id, nombre, activo, edad_desde, edad_hasta, updated_at)
-       VALUES (gen_random_uuid(), $1, $2, true, $3, $4, NOW())
-       RETURNING id, nombre, edad_desde, edad_hasta`,
-      [clubId, nombre.trim(), desde, hasta]
+    // ✅ NUEVO: "eliminar" una categoría solo la desactiva (activo=false) y el nombre queda
+    // reservado en la base. Si se vuelve a crear una con el mismo nombre que había sido
+    // eliminada, se REACTIVA (con el rango de edad nuevo) en vez de fallar con "ya existe".
+    // Si ya hay una ACTIVA con ese nombre, sigue avisando que ya existe (error 23505 / 409).
+    const nombreLimpio = nombre.trim();
+    const rInactiva = await db.query(
+      `SELECT id FROM categorias_deportivas
+       WHERE club_id = $1 AND activo = false AND lower(btrim(nombre)) = lower($2)
+       ORDER BY updated_at DESC NULLS LAST
+       LIMIT 1`,
+      [clubId, nombreLimpio]
     );
+
+    let r;
+    if (rInactiva.rowCount) {
+      r = await db.query(
+        `UPDATE categorias_deportivas
+         SET nombre = $3, activo = true, edad_desde = $4, edad_hasta = $5, updated_at = NOW()
+         WHERE id = $1 AND club_id = $2
+         RETURNING id, nombre, edad_desde, edad_hasta`,
+        [rInactiva.rows[0].id, clubId, nombreLimpio, desde, hasta]
+      );
+    } else {
+      r = await db.query(
+        `INSERT INTO categorias_deportivas (id, club_id, nombre, activo, edad_desde, edad_hasta, updated_at)
+         VALUES (gen_random_uuid(), $1, $2, true, $3, $4, NOW())
+         RETURNING id, nombre, edad_desde, edad_hasta`,
+        [clubId, nombreLimpio, desde, hasta]
+      );
+    }
 
     // ✅ NUEVO: si la categoría tiene rango de edad, acomoda a los socios que corresponda
     let sociosActualizados = 0;
