@@ -584,6 +584,26 @@ try {
     await delIfExists('recursos_disponibilidad', 'DELETE FROM recursos_disponibilidad WHERE club_id=$1');
     await delIfExists('recursos', 'DELETE FROM recursos WHERE club_id=$1');
 
+    // 0a-bis) ✅ NUEVO: tablas de módulos agregados después (tienda, push, etc.).
+    // Varias referencian clubs/socios/ingresos_generales sin ON DELETE CASCADE o
+    // se borraban recién al final por cascada, y ahí fallaba el borrado del club
+    // (500). Se limpian explícitamente, hijos primero. delIfExists saltea las
+    // tablas que no existan en esta base.
+    await delIfExists('recursos_reservas_socios', 'DELETE FROM recursos_reservas_socios WHERE club_id=$1');
+    await delIfExists('recursos_abonos_socios', 'DELETE FROM recursos_abonos_socios WHERE club_id=$1');
+    await delIfExists('tienda_reserva_ingresos', 'DELETE FROM tienda_reserva_ingresos WHERE reserva_id IN (SELECT id FROM tienda_reservas WHERE club_id=$1)');
+    await delIfExists('tienda_reservas', 'DELETE FROM tienda_reservas WHERE club_id=$1');
+    await delIfExists('tienda_producto_talles', 'DELETE FROM tienda_producto_talles WHERE producto_id IN (SELECT id FROM tienda_productos WHERE club_id=$1)');
+    await delIfExists('tienda_productos', 'DELETE FROM tienda_productos WHERE club_id=$1');
+    await delIfExists('tienda_categorias', 'DELETE FROM tienda_categorias WHERE club_id=$1');
+    await delIfExists('socios_relaciones_manuales', 'DELETE FROM socios_relaciones_manuales WHERE club_id=$1');
+    await delIfExists('socio_becado_historial', 'DELETE FROM socio_becado_historial WHERE club_id=$1');
+    await delIfExists('dispositivos_push', 'DELETE FROM dispositivos_push WHERE club_id=$1');
+    await delIfExists('cumples_avisos', 'DELETE FROM cumples_avisos WHERE club_id=$1');
+    await delIfExists('ayuda_progreso', 'DELETE FROM ayuda_progreso WHERE club_id=$1');
+    await delIfExists('bienvenida_envios_programados', 'DELETE FROM bienvenida_envios_programados WHERE club_id=$1');
+    await delIfExists('informes_mensuales', 'DELETE FROM informes_mensuales WHERE club_id=$1');
+
     // 0b) ✅ NUEVO: planes de clases por socio. planes_clases_socio tiene FK a
     // socios (planes_clases_socio_socio_id_fkey) y a actividades, y sus hijos
     // planes_clases_registro / planes_clases_pagos cuelgan de plan_id. Ninguna
