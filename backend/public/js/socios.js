@@ -2609,8 +2609,70 @@ function setExcepcionUI(usa) {
     panels.forEach((p, i) => { p.hidden = i !== 0; });
   }
 
+  // 🔒 NUEVO: código de 4 dígitos de la app del socio (estado + reseteo desde el panel)
+  async function cargarEstadoAppPin(socioId) {
+    const wrap = $('socioAppPinWrap');
+    const estado = $('socioAppPinEstado');
+    const btn = $('btnSocioAppPinReset');
+    if (!wrap || !estado) return;
+
+    if (!socioId) { wrap.style.display = 'none'; return; }
+
+    wrap.style.display = 'block';
+    estado.textContent = 'Consultando…';
+    if (btn) btn.disabled = true;
+
+    try {
+      const clubId = getActiveClubId();
+      const res = await fetchAuth(`/club/${clubId}/socios/${socioId}/app-pin`);
+      const data = await res.json().catch(() => ({}));
+      if (editingId !== socioId) return; // se cambió de socio mientras cargaba
+      if (!res.ok || !data.ok) {
+        estado.textContent = 'No se pudo consultar el código.';
+        return;
+      }
+      if (!data.configurado) {
+        estado.textContent = '⏳ Todavía no creó su código (lo crea la próxima vez que ingrese a la app).';
+        if (btn) btn.disabled = true;
+      } else if (data.bloqueado) {
+        estado.textContent = '🔒 Código bloqueado por demasiados intentos.';
+        if (btn) btn.disabled = false;
+      } else {
+        estado.textContent = '✅ Código creado.';
+        if (btn) btn.disabled = false;
+      }
+    } catch (e) {
+      console.error(e);
+      estado.textContent = 'No se pudo consultar el código.';
+    }
+  }
+
+  async function resetearAppPin() {
+    if (!editingId) return;
+    if (!confirm('¿Resetear el código de acceso a la app de este socio?\n\nLa próxima vez que ingrese a la app va a tener que crear uno nuevo.')) return;
+
+    const btn = $('btnSocioAppPinReset');
+    if (btn) btn.disabled = true;
+    try {
+      const clubId = getActiveClubId();
+      const res = await fetchAuth(`/club/${clubId}/socios/${editingId}/app-pin/reset`, { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        alert(data.error || 'No se pudo resetear el código');
+        return;
+      }
+      alert('✅ Código reseteado. El socio va a crear uno nuevo la próxima vez que ingrese.');
+    } catch (e) {
+      console.error(e);
+      alert(e.message || 'No se pudo resetear el código');
+    } finally {
+      await cargarEstadoAppPin(editingId);
+    }
+  }
+
   async function openModalNew() {
   editingId = null;
+  cargarEstadoAppPin(null); // 🔒 un socio nuevo todavía no tiene código
   setDraftPhoto(null);
 
 resetGrupoFamiliarState();
@@ -2745,6 +2807,7 @@ function toggleTutorField(forceValue) {
 
   async function openModalEdit(socio) {
   editingId = socio.id;
+  cargarEstadoAppPin(socio.id); // 🔒 NUEVO: estado del código de la app
   setDraftPhoto(null);
 
   resetGrupoFamiliarState();
@@ -5209,6 +5272,7 @@ root.addEventListener('dblclick', (ev) => {
   if (socio) window.openCarnet(socio);
 });
 
+    $('btnSocioAppPinReset')?.addEventListener('click', resetearAppPin); // 🔒 NUEVO
     $('modalSocio')?.addEventListener('click', (ev) => {
       if (ev.target && ev.target.id === 'modalSocio') closeModalSocio();
     });

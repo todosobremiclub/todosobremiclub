@@ -6,6 +6,7 @@ const { avisarPendienteAdmins } = require('../services/avisoAdminsService');
 const requireAuth = require('../middleware/requireAuth');
 const { crearLimitador } = require('../middleware/rateLimit');
 const { firmarQr, QR_TTL_SEG } = require('../services/accesoQr');
+const appPin = require('../services/appPin'); // 🔒 NUEVO: código de 4 dígitos (segundo paso del login)
 
 // ✅ SEGURIDAD: login de la app de socios (número + DNI): 10 intentos FALLIDOS cada
 // 15 minutos por IP. Los ingresos correctos no cuentan, así que usar la app no gasta intentos.
@@ -13,6 +14,16 @@ const limitarLoginApp = crearLimitador({
   nombre: 'app-login',
   ventanaMs: 15 * 60 * 1000,
   max: 10,
+  contarSoloFallos: true,
+  mensaje: 'Demasiados intentos. Esperá unos minutos y volvé a probar.'
+});
+
+// 🔒 NUEVO: pedidos al paso del código de 4 dígitos: 20 intentos FALLIDOS cada 15 minutos
+// por IP (además del bloqueo por socio, que es el que realmente frena el adivinado).
+const limitarPinApp = crearLimitador({
+  nombre: 'app-pin',
+  ventanaMs: 15 * 60 * 1000,
+  max: 20,
   contarSoloFallos: true,
   mensaje: 'Demasiados intentos. Esperá unos minutos y volvé a probar.'
 });
@@ -257,10 +268,199 @@ router.post('/login', limitarLoginApp, async (req, res) => {
       return res.status(403).json({ ok: false, error: 'Socio inactivo' });
     }
 
+    // 🔒 NUEVO: segundo paso con código de 4 dígitos.
+    // - APP_PIN_REQUERIDO=1  -> SIEMPRE se exige (las versiones viejas de la app, que no
+    //   conocen este paso, dejan de poder ingresar: hay que subir también el build mínimo).
+    // - Sin esa variable (período de transición) -> solo se exige a las versiones nuevas
+    //   de la app, que avisan con pin_soportado=true. Las viejas siguen entrando como antes.
+    const exigirPin =
+      process.env.APP_PIN_REQUERIDO === '1' || req.body?.pin_soportado === true;
+
+    if (exigirPin) {
+      const rPin = await db.query(
+        `SELECT (app_pin_hash IS NOT NULL) AS pin_configurado FROM socios WHERE id = $1`,
+        [socio.id]
+      );
+      return res.json({
+        ok: true,
+        requiere_pin: true,
+        pin_configurado: rPin.rows[0]?.pin_configurado === true,
+        pin_token: appPin.firmarPinToken(socio.id),
+        socio_nombre: `${socio.nombre || ''}`.trim()
+      });
+    }
+
     const sesion = await construirSesionApp(socio);
     return res.json({ ok: true, ...sesion });
   } catch (e) {
     console.error('❌ /app/login error:', e);
+    return res.status(e.status || 500).json({ ok: false, error: e.message });
+  }
+});
+
+// ======================================================
+// 🔒 NUEVO: código de 4 dígitos de la app (segundo paso del login)
+//
+// POST /app/pin/crear     body: { pin_token, pin }  -> primer ingreso: el socio crea su código
+// POST /app/pin/verificar body: { pin_token, pin }  -> ingresos siguientes: valida el código
+//
+// Las dos devuelven la sesión completa ({ ok, token, socio, club }), igual que /app/login
+// antes de este cambio. El pin_token lo entrega /app/login tras validar número + DNI.
+// ======================================================
+async function socioDesdePinToken(req, res) {
+  const socioId = appPin.leerPinToken(req.body?.pin_token);
+  if (!socioId) {
+    res.status(401).json({
+      ok: false,
+      vencido: true,
+      error: 'Tu ingreso venció. Volvé a escribir tu número de socio y DNI.'
+    });
+    return null;
+  }
+
+  const r = await db.query(
+    `SELECT ${SOCIO_SELECT_COLS} FROM socios WHERE id = $1 LIMIT 1`,
+    [socioId]
+  );
+  if (!r.rowCount) {
+    res.status(401).json({ ok: false, vencido: true, error: 'Credenciales incorrectas' });
+    return null;
+  }
+  if (!r.rows[0].activo) {
+    res.status(403).json({ ok: false, error: 'Socio inactivo' });
+    return null;
+  }
+  return r.rows[0];
+}
+
+router.post('/pin/crear', limitarPinApp, async (req, res) => {
+  try {
+    const socio = await socioDesdePinToken(req, res);
+    if (!socio) return;
+
+    const pin = String(req.body?.pin ?? '');
+    const errPin = appPin.validarPinNuevo(pin, socio.dni);
+    if (errPin) return res.status(400).json({ ok: false, error: errPin });
+
+    const hash = await appPin.hashearPin(pin);
+
+    // Solo se puede crear si todavía no tiene (el reseteo lo hace el club desde el panel).
+    const u = await db.query(
+      `UPDATE socios
+          SET app_pin_hash = $2,
+              app_pin_creado_at = NOW(),
+              app_pin_intentos = 0,
+              app_pin_bloqueado_hasta = NULL
+        WHERE id = $1 AND app_pin_hash IS NULL
+        RETURNING id`,
+      [socio.id, hash]
+    );
+    if (!u.rowCount) {
+      return res.status(409).json({
+        ok: false,
+        error: 'Ya tenés un código creado. Ingresalo para continuar.'
+      });
+    }
+
+    const sesion = await construirSesionApp(socio);
+    return res.json({ ok: true, ...sesion });
+  } catch (e) {
+    console.error('❌ /app/pin/crear error:', e);
+    return res.status(e.status || 500).json({ ok: false, error: e.message });
+  }
+});
+
+router.post('/pin/verificar', limitarPinApp, async (req, res) => {
+  try {
+    const socio = await socioDesdePinToken(req, res);
+    if (!socio) return;
+
+    const pin = String(req.body?.pin ?? '');
+    if (!/^\d{4}$/.test(pin)) {
+      return res.status(400).json({ ok: false, error: 'El código debe tener 4 números.' });
+    }
+
+    // 1) "Reservar" un intento ANTES de comparar. Es una sola sentencia atómica, así que
+    //    aunque lleguen muchos pedidos en paralelo, solo pasan MAX_INTENTOS por bloqueo.
+    //    Si el bloqueo anterior ya venció, el contador arranca de nuevo en 1.
+    const reserva = await db.query(
+      `UPDATE socios SET
+          app_pin_intentos = CASE
+            WHEN app_pin_bloqueado_hasta IS NOT NULL AND app_pin_bloqueado_hasta <= NOW() THEN 1
+            ELSE app_pin_intentos + 1 END,
+          app_pin_bloqueado_hasta = CASE
+            WHEN app_pin_bloqueado_hasta IS NOT NULL AND app_pin_bloqueado_hasta <= NOW() THEN NULL
+            ELSE app_pin_bloqueado_hasta END
+        WHERE id = $1
+          AND app_pin_hash IS NOT NULL
+          AND (app_pin_bloqueado_hasta IS NULL OR app_pin_bloqueado_hasta <= NOW())
+          AND (app_pin_bloqueado_hasta IS NOT NULL OR app_pin_intentos < $2)
+        RETURNING app_pin_hash, app_pin_intentos`,
+      [socio.id, appPin.MAX_INTENTOS]
+    );
+
+    if (!reserva.rowCount) {
+      // No se pudo reservar: o no tiene código, o está bloqueado.
+      const est = await db.query(
+        `SELECT (app_pin_hash IS NOT NULL) AS tiene,
+                GREATEST(0, CEIL(EXTRACT(EPOCH FROM (app_pin_bloqueado_hasta - NOW()))))::int AS seg
+           FROM socios WHERE id = $1`,
+        [socio.id]
+      );
+      if (!est.rows[0]?.tiene) {
+        return res.status(409).json({
+          ok: false,
+          necesita_crear: true,
+          error: 'Todavía no creaste tu código.'
+        });
+      }
+      const seg = est.rows[0]?.seg || appPin.BLOQUEO_MINUTOS * 60;
+      const min = Math.max(1, Math.ceil(seg / 60));
+      return res.status(423).json({
+        ok: false,
+        bloqueado: true,
+        retry_after_seg: seg,
+        error: `Demasiados intentos. Tu código está bloqueado por ${min} minuto${min === 1 ? '' : 's'}. Si lo olvidaste, pedile al club que lo reinicie.`
+      });
+    }
+
+    const { app_pin_hash: hash, app_pin_intentos: intentos } = reserva.rows[0];
+    const ok = await appPin.verificarPin(pin, hash);
+
+    if (!ok) {
+      let restantes = appPin.MAX_INTENTOS - intentos;
+      if (restantes <= 0) {
+        // Último intento permitido: bloquea.
+        await db.query(
+          `UPDATE socios
+              SET app_pin_bloqueado_hasta = NOW() + ($2 || ' minutes')::interval
+            WHERE id = $1`,
+          [socio.id, String(appPin.BLOQUEO_MINUTOS)]
+        );
+        return res.status(423).json({
+          ok: false,
+          bloqueado: true,
+          retry_after_seg: appPin.BLOQUEO_MINUTOS * 60,
+          error: `Código incorrecto. Tu código quedó bloqueado por ${appPin.BLOQUEO_MINUTOS} minutos. Si lo olvidaste, pedile al club que lo reinicie.`
+        });
+      }
+      return res.status(401).json({
+        ok: false,
+        intentos_restantes: restantes,
+        error: `Código incorrecto. Te quedan ${restantes} intento${restantes === 1 ? '' : 's'}.`
+      });
+    }
+
+    // 2) Correcto: se limpia el contador y se entrega la sesión.
+    await db.query(
+      `UPDATE socios SET app_pin_intentos = 0, app_pin_bloqueado_hasta = NULL WHERE id = $1`,
+      [socio.id]
+    );
+
+    const sesion = await construirSesionApp(socio);
+    return res.json({ ok: true, ...sesion });
+  } catch (e) {
+    console.error('❌ /app/pin/verificar error:', e);
     return res.status(e.status || 500).json({ ok: false, error: e.message });
   }
 });

@@ -247,6 +247,18 @@
                 <label class="checkbox-inline"><input id="socioActivo" type="checkbox"> Activo</label>
                 <label class="checkbox-inline"><input id="socioBecado" type="checkbox"> Becado</label>
               </div>
+
+              <!-- 🔒 NUEVO: código de 4 dígitos de la app (solo al editar un socio existente) -->
+              <div id="socioAppPinWrap" class="col-span-4" style="display:none; margin-top:12px;">
+                <label>Código de acceso a la app</label>
+                <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+                  <span id="socioAppPinEstado" class="muted">Consultando…</span>
+                  <button type="button" id="btnSocioAppPinReset" class="btn btn-secondary btn-sm"
+                          title="Borra el código: el socio crea uno nuevo la próxima vez que ingrese a la app">
+                    🔑 Resetear código
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
         </div>

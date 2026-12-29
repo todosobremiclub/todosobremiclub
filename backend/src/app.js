@@ -152,6 +152,7 @@ app.use('/club', require('./routes/reportesRoutes'));
 app.use('/club', require('./routes/noticiasRoutes'));
 app.use('/club', require('./routes/tiendaRoutes')); // ✅ NUEVO: Tienda Online (productos + reservas, panel admin)
 app.use('/club', require('./routes/espaciosRoutes')); // ✅ NUEVO: Espacios y Clases (recursos, disponibilidad, turnos; panel admin)
+app.use('/club', require('./routes/appPinAdminRoutes')); // 🔒 NUEVO: estado y reseteo del código de 4 dígitos de la app (panel)
 app.use('/club', require('./routes/informeMensualRoutes')); // ✅ NUEVO: Informe mensual de uso de la plataforma (panel)
 
 // ✅ NUEVO: si el club está en estado "baja", sus socios no pueden usar la app (ver middleware/bloquearClubBaja.js)
