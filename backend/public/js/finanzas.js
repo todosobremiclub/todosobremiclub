@@ -43,7 +43,7 @@
 
     cont.innerHTML = '<div class="muted">Cargando…</div>';
     try {
-      const res = await fetch(`/sections/${tab}.html?v=20261125-2`);
+      const res = await fetch(`/sections/${tab}.html?v=20261229-1`);
       if (!res.ok) throw new Error('No se pudo cargar la sección');
       const html = await res.text();
       if (mi !== seq) return;

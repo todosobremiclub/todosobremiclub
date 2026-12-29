@@ -273,6 +273,79 @@ function todayISO() {
   }
   }
 
+  // ✅ NUEVO: actividades y categorías deportivas (opcionales en cada gasto)
+  let actividadesCache = [];
+  let categoriasCache = [];
+
+  async function loadActividadesCategorias() {
+    const clubId = getActiveClubId();
+    try {
+      const [rA, rC] = await Promise.all([
+        fetchAuth(`/club/${clubId}/config/actividades`),
+        fetchAuth(`/club/${clubId}/config/categorias`),
+      ]);
+      const dA = await safeJson(rA);
+      const dC = await safeJson(rC);
+      actividadesCache = (rA.ok && dA.ok) ? (dA.actividades || []) : [];
+      categoriasCache = (rC.ok && dC.ok) ? (dC.categorias || []) : [];
+    } catch (e) {
+      console.error('Error cargando actividades/categorías', e);
+      actividadesCache = [];
+      categoriasCache = [];
+    }
+    llenarSelectsClasif();
+  }
+
+  function llenarSelectsClasif() {
+    const llenar = (id, items, vacio, valor) => {
+      const sel = $(id);
+      if (!sel) return;
+      sel.innerHTML = `<option value="">${vacio}</option>` +
+        items.map(x => `<option value="${escapeHtml(x.id)}">${escapeHtml(x.nombre)}</option>`).join('');
+      sel.value = valor || '';
+    };
+    llenar('gastoActividad', actividadesCache, 'Sin actividad');
+    llenar('gastoCategoria', categoriasCache, 'Sin categoría');
+    llenar('gastoClasifActividad', actividadesCache, 'Sin actividad');
+    llenar('gastoClasifCategoria', categoriasCache, 'Sin categoría');
+  }
+
+  // Modal "asignar actividad/categoría" de un gasto ya cargado
+  let gastoClasifId = null;
+
+  function abrirClasifGasto(id, actividadId, categoriaId) {
+    gastoClasifId = id;
+    llenarSelectsClasif();
+    if ($('gastoClasifActividad')) $('gastoClasifActividad').value = actividadId || '';
+    if ($('gastoClasifCategoria')) $('gastoClasifCategoria').value = categoriaId || '';
+    $('modalGastoClasif')?.classList.remove('hidden');
+  }
+
+  function cerrarClasifGasto() {
+    gastoClasifId = null;
+    $('modalGastoClasif')?.classList.add('hidden');
+  }
+
+  async function guardarClasifGasto() {
+    if (!gastoClasifId) return;
+    const clubId = getActiveClubId();
+    const res = await fetchAuth(`/club/${clubId}/gastos/${gastoClasifId}/clasificacion`, {
+      method: 'PATCH',
+      json: true,
+      body: JSON.stringify({
+        actividad_id: $('gastoClasifActividad')?.value || null,
+        categoria_id: $('gastoClasifCategoria')?.value || null,
+      }),
+    });
+    const data = await safeJson(res);
+    if (!res.ok || !data.ok) {
+      alert(data.error || 'Error guardando actividad/categoría');
+      return;
+    }
+    cerrarClasifGasto();
+    await loadGastos();
+  }
+
   async function loadGastos() {
   const clubId = getActiveClubId();
   const anio = Number($('gastosAnioSelect')?.value || selectedAnio) || new Date().getFullYear();
@@ -337,8 +410,10 @@ function renderGastosGrouped(gastos = []) {
   <td>${escapeHtml(g.tipo_gasto ?? g.tipo ?? '')}</td>
   <td>${escapeHtml(g.responsable ?? '')}</td>
   <td><strong>${money.format(Number(g.monto || 0))}</strong></td>
+  <td class="col-clasif">${[g.actividad, g.categoria].filter(Boolean).map(escapeHtml).join(' · ') || '—'}</td>
   <td class="col-observacion">${escapeHtml(g.descripcion ?? '')}</td>
-  <td style="text-align:right;">
+  <td style="text-align:right; white-space:nowrap;">
+    <button class="btn-del" data-act="clasif" data-id="${g.id}" data-actividad="${escapeHtml(g.actividad_id || '')}" data-categoria="${escapeHtml(g.categoria_id || '')}" title="Asignar actividad / categoría">🏷️</button>
     <button class="btn-del" data-act="del" data-id="${g.id}" title="Eliminar">🗑️</button>
   </td>
 </tr>
@@ -361,6 +436,7 @@ function renderGastosGrouped(gastos = []) {
                 <col class="col-tipo">
                 <col class="col-responsable">
                 <col class="col-monto">
+                <col class="col-clasif">
                 <col class="col-observacion">
                 <col class="col-accion">
               </colgroup>
@@ -369,13 +445,14 @@ function renderGastosGrouped(gastos = []) {
                   <th>Tipo de gasto</th>
 <th>Responsable de cuenta</th>
 <th>Monto</th>
+<th>Actividad / Categoría</th>
 <th>Observación</th>
 <th>Acción</th>
                 </tr>
               </thead>
               <tbody>
                 ${rowsHtml || `<tr>
-  <td colspan="5" class="muted">Sin gastos</td>
+  <td colspan="6" class="muted">Sin gastos</td>
 </tr>`}
               </tbody>
             </table>
@@ -420,7 +497,9 @@ const periodo = fecha_gasto ? fecha_gasto.slice(0, 7) : ''; // YYYY-MM
   tipo_gasto_id,
   responsable_id,
   monto: montoNum,
-  descripcion: descripcion || null
+  descripcion: descripcion || null,
+  actividad_id: $('gastoActividad')?.value || null,   // ✅ NUEVO: opcional
+  categoria_id: $('gastoCategoria')?.value || null    // ✅ NUEVO: opcional
 };
 
     const btn = document.querySelector('#formGasto button[type="submit"]');
@@ -511,6 +590,10 @@ const periodo = fecha_gasto ? fecha_gasto.slice(0, 7) : ''; // YYYY-MM
   // delete
   const btn = ev.target.closest('button[data-act]');
   if (!btn) return;
+  if (btn.dataset.act === 'clasif') {
+    abrirClasifGasto(btn.dataset.id, btn.dataset.actividad, btn.dataset.categoria);
+    return;
+  }
   if (btn.dataset.act === 'del') {
     const id = btn.dataset.id;
     if (!id) return;
@@ -518,6 +601,16 @@ const periodo = fecha_gasto ? fecha_gasto.slice(0, 7) : ''; // YYYY-MM
     await deleteGasto(id);
   }
 });
+
+    // ✅ NUEVO: modal de actividad/categoría de un gasto ya cargado
+    $('formGastoClasif')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      guardarClasifGasto();
+    });
+    $('btnGastoClasifCancel')?.addEventListener('click', cerrarClasifGasto);
+    $('modalGastoClasif')?.addEventListener('click', (ev) => {
+      if (ev.target && ev.target.id === 'modalGastoClasif') cerrarClasifGasto();
+    });
 
     $('modalGasto')?.addEventListener('click', (ev) => {
       if (ev.target && ev.target.id === 'modalGasto') closeModal();
@@ -531,7 +624,7 @@ const periodo = fecha_gasto ? fecha_gasto.slice(0, 7) : ''; // YYYY-MM
   async function initGastosSection() {
     bindOnce();
     fillAniosGastos();
-    await Promise.all([loadTipos(), loadResponsables()]);
+    await Promise.all([loadTipos(), loadResponsables(), loadActividadesCategorias()]);
     await loadGastos();
   }
 

@@ -72,6 +72,23 @@
           </div>
         </div>
 
+        <!-- ✅ NUEVO: actividad y/o categoría (ambas opcionales) -->
+        <div class="gs-modal-row">
+          <div class="gs-mini-block">
+            <label><span class="gs-label-ico">⚽</span> Actividad (opcional)</label>
+            <select id="gastoActividad">
+              <option value="">Sin actividad</option>
+            </select>
+          </div>
+
+          <div class="gs-mini-block">
+            <label><span class="gs-label-ico">🏅</span> Categoría (opcional)</label>
+            <select id="gastoCategoria">
+              <option value="">Sin categoría</option>
+            </select>
+          </div>
+        </div>
+
         <div class="gs-mini-block">
           <label><span class="gs-label-ico">📝</span> Descripción</label>
           <textarea id="gastoDescripcion" rows="2" placeholder="Opcional"></textarea>
@@ -96,6 +113,41 @@
           <button type="submit" class="btn btn-primary">Guardar</button>
         </div>
 
+      </form>
+    </div>
+  </div>
+
+
+  <!-- ===============================
+       MODAL: ASIGNAR ACTIVIDAD / CATEGORÍA A UN GASTO YA CARGADO
+  ================================ -->
+  <div id="modalGastoClasif" class="modal hidden">
+    <div class="modal-content gs-modal-content">
+      <div class="modal-header-row">
+        <h3 style="margin:0;">🏷️ Actividad y categoría</h3>
+      </div>
+
+      <form id="formGastoClasif" class="gs-modal-form">
+        <div class="gs-modal-row">
+          <div class="gs-mini-block">
+            <label><span class="gs-label-ico">⚽</span> Actividad</label>
+            <select id="gastoClasifActividad">
+              <option value="">Sin actividad</option>
+            </select>
+          </div>
+
+          <div class="gs-mini-block">
+            <label><span class="gs-label-ico">🏅</span> Categoría</label>
+            <select id="gastoClasifCategoria">
+              <option value="">Sin categoría</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" id="btnGastoClasifCancel" class="btn btn-secondary">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Guardar</button>
+        </div>
       </form>
     </div>
   </div>
@@ -267,11 +319,12 @@
       table-layout: fixed;
     }
 
-    .table-gastos .col-tipo { width: 16%; }
-    .table-gastos .col-responsable { width: 16%; }
-    .table-gastos .col-monto { width: 12%; }
-    .table-gastos .col-observacion { width: 46%; }
-    .table-gastos .col-accion { width: 10%; }
+    .table-gastos .col-tipo { width: 14%; }
+    .table-gastos .col-responsable { width: 14%; }
+    .table-gastos .col-monto { width: 11%; }
+    .table-gastos .col-clasif { width: 20%; }
+    .table-gastos .col-observacion { width: 29%; }
+    .table-gastos .col-accion { width: 12%; }
 
     .table-gastos th,
     .table-gastos td {
@@ -280,7 +333,9 @@
     }
 
     .table-gastos td.col-observacion,
-    .table-gastos th:nth-child(4) {
+    .table-gastos td.col-clasif,
+    .table-gastos th:nth-child(4),
+    .table-gastos th:nth-child(5) {
       white-space: normal;
       word-break: break-word;
       overflow-wrap: break-word;

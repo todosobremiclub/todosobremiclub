@@ -114,6 +114,7 @@
   <th>Observación</th>
   <th>Cuenta</th>
   <th>Socio</th>
+  <th>Actividad / Categoría</th>
   <th>Monto</th>
   <th>Acción</th>
 </tr>
@@ -357,6 +358,23 @@
           </div>
         </div>
 
+        <!-- ✅ NUEVO: actividad y/o categoría (ambas opcionales) -->
+        <div class="row modal-row">
+          <div class="mini-block flex-1">
+            <label>Actividad (opcional)</label>
+            <select id="ingresoActividad">
+              <option value="">Sin actividad</option>
+            </select>
+          </div>
+
+          <div class="mini-block flex-1">
+            <label>Categoría (opcional)</label>
+            <select id="ingresoCategoria">
+              <option value="">Sin categoría</option>
+            </select>
+          </div>
+        </div>
+
         <div class="modal-actions">
           <button type="button" id="btnIngresoCancel" class="btn btn-secondary">Cancelar</button>
           <button type="submit" id="btnIngresoSave" class="btn btn-primary">Guardar ingreso</button>
@@ -368,6 +386,39 @@
         Podés asociar el ingreso a un socio (opcional) para verlo después en Reportes → Ingresos por socio.
       </div>
 
+    </div>
+  </div>
+
+  <!-- =========================
+       MODAL: ASIGNAR ACTIVIDAD / CATEGORÍA A UN INGRESO YA CARGADO
+  ========================== -->
+  <div id="modalIngresoClasif" class="modal hidden">
+    <div class="modal-content" style="max-width:520px;">
+      <div class="modal-header-row">
+        <h3>Actividad y categoría</h3>
+        <button type="button" id="btnIngresoClasifClose" class="btn btn-secondary">✕</button>
+      </div>
+
+      <div class="row modal-row">
+        <div class="mini-block flex-1">
+          <label>Actividad</label>
+          <select id="ingresoClasifActividad">
+            <option value="">Sin actividad</option>
+          </select>
+        </div>
+
+        <div class="mini-block flex-1">
+          <label>Categoría</label>
+          <select id="ingresoClasifCategoria">
+            <option value="">Sin categoría</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" id="btnIngresoClasifCancel" class="btn btn-secondary">Cancelar</button>
+        <button type="button" id="btnIngresoClasifSave" class="btn btn-primary">Guardar</button>
+      </div>
     </div>
   </div>
 

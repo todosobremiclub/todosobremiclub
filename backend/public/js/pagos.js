@@ -123,9 +123,84 @@ function ensureIngresosUI() {
   return;
 }
 
+  /* =============================
+   * ✅ NUEVO: actividad y/o categoría opcionales en "Otros ingresos"
+   * ============================= */
+  let actividadesIngCache = [];
+  let categoriasIngCache = [];
+  let ingresoClasifId = null; // ingreso ya cargado que se está editando
+
+  function llenarSelectsClasifIngreso() {
+    const llenar = (id, items, vacio) => {
+      const sel = $(id);
+      if (!sel) return;
+      sel.innerHTML = `<option value="">${vacio}</option>` +
+        items.map(x => `<option value="${escapeHtmlPagos(x.id)}">${escapeHtmlPagos(x.nombre)}</option>`).join('');
+    };
+    llenar('ingresoActividad', actividadesIngCache, 'Sin actividad');
+    llenar('ingresoCategoria', categoriasIngCache, 'Sin categoría');
+    llenar('ingresoClasifActividad', actividadesIngCache, 'Sin actividad');
+    llenar('ingresoClasifCategoria', categoriasIngCache, 'Sin categoría');
+  }
+
+  async function loadClasifIngresos() {
+    const clubId = getActiveClubId();
+    try {
+      const [a, c] = await Promise.all([
+        fetchAuth(`/club/${clubId}/config/actividades`),
+        fetchAuth(`/club/${clubId}/config/categorias`)
+      ]);
+      actividadesIngCache = (a.res.ok && a.data.ok) ? (a.data.actividades || []) : [];
+      categoriasIngCache = (c.res.ok && c.data.ok) ? (c.data.categorias || []) : [];
+    } catch (e) {
+      console.error('Error cargando actividades/categorías', e);
+      actividadesIngCache = [];
+      categoriasIngCache = [];
+    }
+    llenarSelectsClasifIngreso();
+  }
+
+  function abrirClasifIngreso(id, actividadId, categoriaId) {
+    ingresoClasifId = id;
+    llenarSelectsClasifIngreso();
+    if ($('ingresoClasifActividad')) $('ingresoClasifActividad').value = actividadId || '';
+    if ($('ingresoClasifCategoria')) $('ingresoClasifCategoria').value = categoriaId || '';
+    $('modalIngresoClasif')?.classList.remove('hidden');
+  }
+
+  function cerrarClasifIngreso() {
+    ingresoClasifId = null;
+    $('modalIngresoClasif')?.classList.add('hidden');
+  }
+
+  async function guardarClasifIngreso() {
+    if (!ingresoClasifId) return;
+    const clubId = getActiveClubId();
+    try {
+      const { res, data } = await fetchAuth(`/club/${clubId}/ingresos/${ingresoClasifId}/clasificacion`, {
+        method: 'PATCH',
+        json: true,
+        body: JSON.stringify({
+          actividad_id: $('ingresoClasifActividad')?.value || null,
+          categoria_id: $('ingresoClasifCategoria')?.value || null
+        })
+      });
+      if (!res.ok || !data.ok) {
+        alert(data.error || 'Error guardando actividad/categoría');
+        return;
+      }
+      cerrarClasifIngreso();
+      await loadIngresos();
+    } catch (e) {
+      console.error(e);
+      alert(e.message || 'Error guardando actividad/categoría');
+    }
+  }
+
   function openIngresoModal() {
     const modal = $('modalIngreso');
     if (!modal) return;
+    llenarSelectsClasifIngreso(); // ✅ NUEVO: vuelve a "Sin actividad / Sin categoría
     if ($('ingresoFecha')) $('ingresoFecha').value = todayISO();
     if ($('ingresoMonto')) $('ingresoMonto').value = '';
     if ($('ingresoObs')) $('ingresoObs').value = '';
@@ -1583,7 +1658,7 @@ async function deleteIngreso(id) {
   tbody.innerHTML = '';
 
   if (!rows || rows.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="7" class="muted">No hay ingresos cargados para este año.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="8" class="muted">No hay ingresos cargados para este año.</td></tr>`;
     return;
   }
 
@@ -1624,7 +1699,7 @@ async function deleteIngreso(id) {
     trGroup.style.cursor = "pointer";
 
     trGroup.innerHTML = `
-      <td colspan="7" style="
+      <td colspan="8" style="
         background: color-mix(in srgb, var(--color-primary) 14%, var(--t-surface, #ffffff));
         color: var(--t-text, #111827);
         border-left: 4px solid var(--color-primary);
@@ -1649,8 +1724,20 @@ async function deleteIngreso(id) {
   <td>${escapeHtmlPagos(r.observacion || '')}</td>
   <td>${escapeHtmlPagos(r.cuenta || '—')}</td>
   <td>${r.socio_nombre ? escapeHtmlPagos(r.socio_nombre) : '—'}</td>
+  <td>${[r.actividad, r.categoria].filter(Boolean).map(escapeHtmlPagos).join(' · ') || '—'}</td>
   <td><strong>${moneyARS(r.monto)}</strong></td>
   <td style="text-align:right; white-space:nowrap;">
+    <button
+  type="button"
+  class="btn btn-secondary btn-sm"
+  data-act="clasif-ingreso"
+  data-id="${r.id}"
+  data-actividad="${escapeHtmlPagos(r.actividad_id || '')}"
+  data-categoria="${escapeHtmlPagos(r.categoria_id || '')}"
+  title="Asignar actividad / categoría"
+>
+  🏷️
+</button>
     <button
   type="button"
   class="btn btn-secondary btn-sm"
@@ -1734,7 +1821,9 @@ async function deletePagoMensual(pagoId, socioId) {
         monto: montoNum,
         observacion: obs.trim() || null,
         cuenta: cuentaNombre,  // 👈 se envía el nombre de la cuenta al backend
-        socio_id: ingresoSocioSel ? ingresoSocioSel.id : null // ✅ NUEVO: socio opcional
+        socio_id: ingresoSocioSel ? ingresoSocioSel.id : null, // ✅ NUEVO: socio opcional
+        actividad_id: $('ingresoActividad')?.value || null,    // ✅ NUEVO: opcional
+        categoria_id: $('ingresoCategoria')?.value || null     // ✅ NUEVO: opcional
       })
     });
 
@@ -1837,6 +1926,11 @@ $('ingresoSocioTxt')?.addEventListener('click', () => {
   abrirSelectorSocioIngreso((sel) => setIngresoSocio(sel));
 });
 $('btnIngresoSocioQuitar')?.addEventListener('click', () => setIngresoSocio(null));
+
+// ✅ NUEVO: modal de actividad/categoría de un ingreso ya cargado
+$('btnIngresoClasifSave')?.addEventListener('click', guardarClasifIngreso);
+$('btnIngresoClasifCancel')?.addEventListener('click', cerrarClasifIngreso);
+$('btnIngresoClasifClose')?.addEventListener('click', cerrarClasifIngreso);
 
 // ✅ NUEVO: modal buscador de socios
 $('btnIngresoSocioClose')?.addEventListener('click', cerrarSelectorSocioIngreso);
@@ -1964,6 +2058,19 @@ $('ingresosTableBody')?.addEventListener('click', async (ev) => {
 
     const ingresoId = btnDelIngreso.dataset.id;
     await deleteIngreso(ingresoId);
+    return;
+  }
+
+  // 1a) ✅ NUEVO: asignar / cambiar / quitar actividad y categoría de un ingreso ya cargado
+  const btnClasifIngreso = ev.target.closest('button[data-act="clasif-ingreso"]');
+  if (btnClasifIngreso) {
+    ev.preventDefault();
+    ev.stopPropagation();
+    abrirClasifIngreso(
+      btnClasifIngreso.dataset.id,
+      btnClasifIngreso.dataset.actividad,
+      btnClasifIngreso.dataset.categoria
+    );
     return;
   }
 
@@ -2098,6 +2205,7 @@ async function initPagosSection() {
 
   // Ingresos (debajo)
   await loadTiposIngreso().catch(() => {});   // no bloquear si aún no hay tipos
+  await loadClasifIngresos();                 // ✅ NUEVO: actividades y categorías (opcionales)
   await loadIngresos().catch(() => {});
 
   // Si venimos desde doble click en el ícono de pago de Socios,

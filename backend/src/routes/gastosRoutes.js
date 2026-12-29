@@ -21,6 +21,36 @@ function requireClubAccess(req, res, next) {
 }
 
 // ===============================
+// Helper: actividad y/o categoría deportiva OPCIONALES de un gasto/ingreso.
+// Devuelve { actividadId, categoriaId } (null si no viene) o { error } si el id
+// no existe en este club.
+// ===============================
+async function resolverClasificacion(clubId, actividad_id, categoria_id) {
+  let actividadId = null;
+  let categoriaId = null;
+
+  if (actividad_id) {
+    const r = await db.query(
+      `SELECT id FROM actividades WHERE id=$1 AND club_id=$2`,
+      [actividad_id, clubId]
+    );
+    if (!r.rowCount) return { error: 'La actividad seleccionada no existe en este club' };
+    actividadId = r.rows[0].id;
+  }
+
+  if (categoria_id) {
+    const r = await db.query(
+      `SELECT id FROM categorias_deportivas WHERE id=$1 AND club_id=$2`,
+      [categoria_id, clubId]
+    );
+    if (!r.rowCount) return { error: 'La categoría seleccionada no existe en este club' };
+    categoriaId = r.rows[0].id;
+  }
+
+  return { actividadId, categoriaId };
+}
+
+// ===============================
 // Helpers período YYYY-MM <-> DATE
 // ===============================
 function parsePeriodoYYYYMM(str) {
@@ -89,10 +119,16 @@ router.get('/:clubId/gastos', requireAuth, requireClubAccess, async (req, res) =
 g.cuenta,
 g.monto,
         g.descripcion,
+        g.actividad_id,
+        ac.nombre AS actividad,
+        g.categoria_id,
+        cd.nombre AS categoria,
         g.created_at
       FROM gastos g
       JOIN tipos_gasto tg ON tg.id = g.tipo_gasto_id
       JOIN responsables_gasto rg ON rg.id = g.responsable_id
+      LEFT JOIN actividades ac ON ac.id = g.actividad_id
+      LEFT JOIN categorias_deportivas cd ON cd.id = g.categoria_id
       WHERE ${where.join(' AND ')}
       ORDER BY g.periodo DESC, g.created_at DESC
       LIMIT $${p++} OFFSET $${p++}
@@ -140,6 +176,8 @@ router.post('/:clubId/gastos', requireAuth, requireClubAccess, async (req, res) 
   cuenta,
   monto,
     descripcion,
+    actividad_id = null,    // ✅ NUEVO: opcional
+    categoria_id = null,    // ✅ NUEVO: opcional
   } = req.body || {};
 
   try {
@@ -164,14 +202,18 @@ router.post('/:clubId/gastos', requireAuth, requireClubAccess, async (req, res) 
     if (!tg.rowCount) return res.status(400).json({ ok: false, error: 'Tipo de gasto inexistente o inactivo' });
     if (!rg.rowCount) return res.status(400).json({ ok: false, error: 'Responsable inexistente o inactivo' });
 
+    // ✅ NUEVO: actividad y/o categoría opcionales
+    const clasif = await resolverClasificacion(clubId, actividad_id, categoria_id);
+    if (clasif.error) return res.status(400).json({ ok: false, error: clasif.error });
+
    const r = await db.query(
   `
   INSERT INTO gastos (
-    id, club_id, periodo, fecha_gasto, tipo_gasto_id, responsable_id, cuenta, monto, descripcion, activo, created_at, updated_at
+    id, club_id, periodo, fecha_gasto, tipo_gasto_id, responsable_id, cuenta, monto, descripcion, actividad_id, categoria_id, activo, created_at, updated_at
   ) VALUES (
-    gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, true, NOW(), NOW()
+    gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, true, NOW(), NOW()
   )
-  RETURNING id, club_id, periodo, fecha_gasto, tipo_gasto_id, responsable_id, cuenta, monto, descripcion, created_at
+  RETURNING id, club_id, periodo, fecha_gasto, tipo_gasto_id, responsable_id, cuenta, monto, descripcion, actividad_id, categoria_id, created_at
   `,
   [
     clubId,
@@ -182,6 +224,8 @@ router.post('/:clubId/gastos', requireAuth, requireClubAccess, async (req, res) 
     (cuenta ?? null),
     montoNum,
     (descripcion ?? null),
+    clasif.actividadId,
+    clasif.categoriaId,
   ]
 );
 
@@ -192,6 +236,36 @@ router.post('/:clubId/gastos', requireAuth, requireClubAccess, async (req, res) 
     });
   } catch (e) {
     console.error('❌ create gasto', e);
+    res.status(500).json({ ok: false, error: e.message });
+  }
+});
+
+// ============================================================
+// PATCH /club/:clubId/gastos/:id/clasificacion
+// ✅ NUEVO: asignar / cambiar / quitar la actividad y/o categoría de un gasto ya cargado.
+// body: { actividad_id: <uuid>|null, categoria_id: <uuid>|null }
+// ============================================================
+router.patch('/:clubId/gastos/:id/clasificacion', requireAuth, requireClubAccess, async (req, res) => {
+  const { clubId, id } = req.params;
+  const { actividad_id = null, categoria_id = null } = req.body || {};
+
+  try {
+    const clasif = await resolverClasificacion(clubId, actividad_id, categoria_id);
+    if (clasif.error) return res.status(400).json({ ok: false, error: clasif.error });
+
+    const r = await db.query(
+      `
+      UPDATE gastos
+      SET actividad_id=$1, categoria_id=$2, updated_at=NOW()
+      WHERE id=$3 AND club_id=$4 AND activo=true
+      `,
+      [clasif.actividadId, clasif.categoriaId, id, clubId]
+    );
+
+    if (!r.rowCount) return res.status(404).json({ ok: false, error: 'Gasto no encontrado' });
+    res.json({ ok: true, actividad_id: clasif.actividadId, categoria_id: clasif.categoriaId });
+  } catch (e) {
+    console.error('❌ patch gasto clasificacion', e);
     res.status(500).json({ ok: false, error: e.message });
   }
 });

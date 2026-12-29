@@ -1077,6 +1077,10 @@ router.get(
           ig.tipo_ingreso_id,
           ig.cuenta,
           ig.socio_id,
+          ig.actividad_id,
+          ac.nombre AS actividad,
+          ig.categoria_id,
+          cd.nombre AS categoria,
           ti.nombre AS tipo_ingreso,
           CASE
             WHEN gs.id IS NOT NULL THEN (gs.apellido || ' ' || gs.nombre || CASE WHEN gs.numero_socio IS NULL THEN '' ELSE ' (#' || gs.numero_socio || ')' END)
@@ -1087,6 +1091,8 @@ router.get(
         FROM ingresos_generales ig
         JOIN tipos_ingreso ti ON ti.id = ig.tipo_ingreso_id
         LEFT JOIN socios gs ON gs.id = ig.socio_id
+        LEFT JOIN actividades ac ON ac.id = ig.actividad_id
+        LEFT JOIN categorias_deportivas cd ON cd.id = ig.categoria_id
         LEFT JOIN tienda_reserva_ingresos tri ON tri.ingreso_id = ig.id
         LEFT JOIN tienda_reservas tr ON tr.id = tri.reserva_id
         LEFT JOIN socios ts ON ts.id = tr.socio_id
@@ -1121,6 +1127,34 @@ router.get(
   }
 );
 
+// ✅ NUEVO: actividad y/o categoría deportiva OPCIONALES de un ingreso.
+// Devuelve { actividadId, categoriaId } (null si no viene) o { error } si el id
+// no existe en este club.
+async function resolverClasificacionIngreso(clubId, actividad_id, categoria_id) {
+  let actividadId = null;
+  let categoriaId = null;
+
+  if (actividad_id) {
+    const r = await db.query(
+      `SELECT id FROM actividades WHERE id = $1 AND club_id = $2`,
+      [actividad_id, clubId]
+    );
+    if (!r.rowCount) return { error: 'La actividad seleccionada no existe en este club' };
+    actividadId = r.rows[0].id;
+  }
+
+  if (categoria_id) {
+    const r = await db.query(
+      `SELECT id FROM categorias_deportivas WHERE id = $1 AND club_id = $2`,
+      [categoria_id, clubId]
+    );
+    if (!r.rowCount) return { error: 'La categoría seleccionada no existe en este club' };
+    categoriaId = r.rows[0].id;
+  }
+
+  return { actividadId, categoriaId };
+}
+
 router.post(
   '/:clubId/ingresos',
   requireAuth,
@@ -1135,6 +1169,8 @@ router.post(
       cuenta = null,
       cuenta_id = null,
       socio_id = null, // ✅ NUEVO: socio asociado al ingreso (opcional)
+      actividad_id = null, // ✅ NUEVO: actividad (opcional)
+      categoria_id = null, // ✅ NUEVO: categoría deportiva (opcional)
     } = req.body || {};
 
     try {
@@ -1200,15 +1236,21 @@ router.post(
         socioIdFinal = rSocio.rows[0].id;
       }
 
+      // ✅ NUEVO: actividad y/o categoría opcionales
+      const clasif = await resolverClasificacionIngreso(clubId, actividad_id, categoria_id);
+      if (clasif.error) {
+        return res.status(400).json({ ok: false, error: clasif.error });
+      }
+
       const r = await db.query(
         `
         INSERT INTO ingresos_generales
-          (id, club_id, tipo_ingreso_id, fecha, monto, observacion, cuenta, socio_id, created_at, activo)
+          (id, club_id, tipo_ingreso_id, fecha, monto, observacion, cuenta, socio_id, actividad_id, categoria_id, created_at, activo)
         VALUES
-          (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, NOW(), true)
-        RETURNING id, club_id, tipo_ingreso_id, fecha, monto, observacion, cuenta, socio_id, created_at
+          (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, $9, NOW(), true)
+        RETURNING id, club_id, tipo_ingreso_id, fecha, monto, observacion, cuenta, socio_id, actividad_id, categoria_id, created_at
         `,
-        [clubId, tipo_ingreso_id, String(fecha), montoNum, observacion ?? null, cuentaFinal ?? null, socioIdFinal]
+        [clubId, tipo_ingreso_id, String(fecha), montoNum, observacion ?? null, cuentaFinal ?? null, socioIdFinal, clasif.actividadId, clasif.categoriaId]
       );
 
       return res.status(201).json({ ok: true, ingreso: r.rows[0] });
@@ -1258,6 +1300,43 @@ router.patch(
       return res.json({ ok: true, socio_id: socioIdFinal });
     } catch (e) {
       console.error('❌ patch ingreso socio:', e);
+      return res.status(500).json({ ok: false, error: e.message });
+    }
+  }
+);
+
+// ✅ NUEVO: asignar / cambiar / quitar la actividad y/o categoría de un ingreso ya cargado.
+// body: { actividad_id: <uuid> | null, categoria_id: <uuid> | null }
+router.patch(
+  '/:clubId/ingresos/:id/clasificacion',
+  requireAuth,
+  requireClubAccess,
+  async (req, res) => {
+    const { clubId, id } = req.params;
+    const { actividad_id = null, categoria_id = null } = req.body || {};
+
+    try {
+      const clasif = await resolverClasificacionIngreso(clubId, actividad_id, categoria_id);
+      if (clasif.error) {
+        return res.status(400).json({ ok: false, error: clasif.error });
+      }
+
+      const r = await db.query(
+        `
+        UPDATE ingresos_generales
+        SET actividad_id = $1, categoria_id = $2
+        WHERE id = $3 AND club_id = $4 AND activo = true
+        `,
+        [clasif.actividadId, clasif.categoriaId, id, clubId]
+      );
+
+      if (!r.rowCount) {
+        return res.status(404).json({ ok: false, error: 'Ingreso no encontrado' });
+      }
+
+      return res.json({ ok: true, actividad_id: clasif.actividadId, categoria_id: clasif.categoriaId });
+    } catch (e) {
+      console.error('❌ patch ingreso clasificacion:', e);
       return res.status(500).json({ ok: false, error: e.message });
     }
   }
