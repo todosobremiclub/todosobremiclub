@@ -5081,6 +5081,143 @@ router.get(
 
 
 // ============================================================
+// REPORTE: RESULTADO POR ACTIVIDAD Y CATEGORÍA
+// ✅ NUEVO. Ingresos vs gastos agrupados por Actividad > Categoría.
+//   - Ingresos: cuotas cobradas (según la actividad y categoría ACTUALES del
+//     socio, columnas de texto socios.actividad / socios.categoria) + otros
+//     ingresos (ingresos_generales) que tengan actividad/categoría asignadas.
+//   - Gastos: gastos que tengan actividad/categoría asignadas.
+//   Lo que no tiene actividad o categoría se agrupa en "Sin actividad" /
+//   "Sin categoría".
+// ============================================================
+function movimientosActividadSQL() {
+  return `
+    SELECT
+      pm.fecha_pago::date AS fecha,
+      'Ingreso'::text AS tipo,
+      'Cuota'::text AS origen,
+      ('Cuota ' || pm.mes || '/' || pm.anio || ' - ' || COALESCE(NULLIF(BTRIM(s.apellido || ' ' || s.nombre), ''), 'Socio'))::text AS descripcion,
+      COALESCE(NULLIF(BTRIM(s.actividad), ''), 'Sin actividad')::text AS actividad,
+      COALESCE(NULLIF(BTRIM(s.categoria), ''), 'Sin categoría')::text AS categoria,
+      pm.monto::numeric AS monto
+    FROM pagos_mensuales pm
+    JOIN socios s ON s.id = pm.socio_id
+    WHERE pm.club_id = $1
+      AND pm.fecha_pago IS NOT NULL
+      AND ($2::int IS NULL OR EXTRACT(YEAR FROM pm.fecha_pago) = $2::int)
+
+    UNION ALL
+
+    SELECT
+      ig.fecha::date,
+      'Ingreso'::text,
+      COALESCE(ti.nombre, 'Otro ingreso')::text,
+      COALESCE(ig.observacion, '')::text,
+      COALESCE(ac.nombre, 'Sin actividad')::text,
+      COALESCE(cd.nombre, 'Sin categoría')::text,
+      ig.monto::numeric
+    FROM ingresos_generales ig
+    LEFT JOIN tipos_ingreso ti ON ti.id = ig.tipo_ingreso_id
+    LEFT JOIN actividades ac ON ac.id = ig.actividad_id
+    LEFT JOIN categorias_deportivas cd ON cd.id = ig.categoria_id
+    WHERE ig.club_id = $1
+      AND ig.activo = true
+      AND ($2::int IS NULL OR EXTRACT(YEAR FROM ig.fecha) = $2::int)
+
+    UNION ALL
+
+    SELECT
+      COALESCE(g.fecha_gasto, g.periodo)::date,
+      'Gasto'::text,
+      COALESCE(tg.nombre, 'Gasto')::text,
+      COALESCE(g.descripcion, '')::text,
+      COALESCE(ac.nombre, 'Sin actividad')::text,
+      COALESCE(cd.nombre, 'Sin categoría')::text,
+      g.monto::numeric
+    FROM gastos g
+    LEFT JOIN tipos_gasto tg ON tg.id = g.tipo_gasto_id
+    LEFT JOIN actividades ac ON ac.id = g.actividad_id
+    LEFT JOIN categorias_deportivas cd ON cd.id = g.categoria_id
+    WHERE g.club_id = $1
+      AND g.activo = true
+      AND ($2::int IS NULL OR EXTRACT(YEAR FROM g.periodo) = $2::int)
+  `;
+}
+
+// GET /club/:clubId/reportes/resultado-actividad?anio=2026|todos
+router.get(
+  '/:clubId/reportes/resultado-actividad',
+  requireAuth,
+  requireClubAccess,
+  async (req, res) => {
+    const { clubId } = req.params;
+    const anio = anioIngSocio(req.query.anio);
+
+    try {
+      const r = await db.query(
+        `
+        SELECT
+          actividad,
+          categoria,
+          COALESCE(SUM(CASE WHEN tipo = 'Ingreso' THEN monto ELSE 0 END), 0) AS ingresos,
+          COALESCE(SUM(CASE WHEN tipo = 'Gasto'   THEN monto ELSE 0 END), 0) AS gastos
+        FROM (${movimientosActividadSQL()}) m
+        GROUP BY actividad, categoria
+        ORDER BY actividad, categoria
+        `,
+        [clubId, anio]
+      );
+
+      return res.json({
+        ok: true,
+        rows: r.rows.map(x => ({
+          actividad: x.actividad,
+          categoria: x.categoria,
+          ingresos: Number(x.ingresos),
+          gastos: Number(x.gastos),
+        })),
+      });
+    } catch (e) {
+      console.error('❌ resultado-actividad', e);
+      return res.status(500).json({ ok: false, error: e.message });
+    }
+  }
+);
+
+// GET /club/:clubId/reportes/resultado-actividad/detalle?anio=2026|todos&actividad=...&categoria=...
+// categoria es opcional: si no viene, trae todas las categorías de la actividad.
+router.get(
+  '/:clubId/reportes/resultado-actividad/detalle',
+  requireAuth,
+  requireClubAccess,
+  async (req, res) => {
+    const { clubId } = req.params;
+    const anio = anioIngSocio(req.query.anio);
+    const actividad = String(req.query.actividad ?? '');
+    const categoria = req.query.categoria === undefined ? null : String(req.query.categoria);
+
+    try {
+      const r = await db.query(
+        `
+        SELECT fecha, tipo, origen, descripcion, categoria, monto
+        FROM (${movimientosActividadSQL()}) m
+        WHERE actividad = $3
+          AND ($4::text IS NULL OR categoria = $4::text)
+        ORDER BY fecha DESC
+        `,
+        [clubId, anio, actividad, categoria]
+      );
+
+      return res.json({ ok: true, rows: r.rows });
+    } catch (e) {
+      console.error('❌ resultado-actividad/detalle', e);
+      return res.status(500).json({ ok: false, error: e.message });
+    }
+  }
+);
+
+
+// ============================================================
 // REPORTE: ASISTENCIA A ENTRENAMIENTOS Y PARTIDOS
 // ============================================================
 

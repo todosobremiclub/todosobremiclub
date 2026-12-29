@@ -3610,6 +3610,214 @@ function initIngresosSocio() {
 }
 
 // =============================
+// ✅ RESULTADO POR ACTIVIDAD Y CATEGORÍA
+// Ingresos (cuotas + otros ingresos) vs gastos, agrupados por actividad y,
+// adentro, por categoría. Clic en actividad = ver categorías; clic en
+// categoría = ver movimientos.
+// =============================
+const resActState = { anio: String(new Date().getFullYear()) };
+
+function escHtmlResAct(v) {
+  return String(v ?? '')
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function resActResultadoHtml(n) {
+  const color = n < 0 ? '#b91c1c' : '#16a34a';
+  return `<strong style="color:${color};">${moneyARS.format(n)}</strong>`;
+}
+
+async function loadResultadoActividad() {
+  const body = $('resActBody');
+  if (!body) return;
+
+  showLoading(body, 'Cargando...');
+
+  try {
+    const clubId = getActiveClubId();
+    const { data } = await fetchAuth(
+      `/club/${clubId}/reportes/resultado-actividad?anio=${encodeURIComponent(resActState.anio)}`
+    );
+    if (!data || !data.ok) return showError(body, (data && data.error) || 'Error cargando el reporte');
+
+    const rows = data.rows || [];
+    if (!rows.length) {
+      body.innerHTML = `<div class="muted small">No hay movimientos para este período.</div>`;
+      return;
+    }
+
+    // Agrupar por actividad (las filas vienen por actividad + categoría)
+    const porActividad = new Map();
+    rows.forEach(r => {
+      if (!porActividad.has(r.actividad)) porActividad.set(r.actividad, { ingresos: 0, gastos: 0, cats: [] });
+      const a = porActividad.get(r.actividad);
+      a.ingresos += r.ingresos;
+      a.gastos += r.gastos;
+      a.cats.push(r);
+    });
+
+    let totIng = 0, totGas = 0;
+    let html = '';
+
+    Array.from(porActividad.entries()).forEach(([actividad, a], i) => {
+      totIng += a.ingresos;
+      totGas += a.gastos;
+      const aid = `resact_${i}`;
+
+      html += `
+        <tr data-resact-act="${escHtmlResAct(actividad)}" data-target="${aid}" style="cursor:pointer; font-weight:700; background: color-mix(in srgb, var(--color-primary) 10%, var(--t-surface, #ffffff));">
+          <td><span class="resact-arrow" style="display:inline-block; width:18px;">▶</span>${escHtmlResAct(actividad)}</td>
+          <td style="text-align:right;">${moneyARS.format(a.ingresos)}</td>
+          <td style="text-align:right;">${moneyARS.format(a.gastos)}</td>
+          <td style="text-align:right;">${resActResultadoHtml(a.ingresos - a.gastos)}</td>
+        </tr>`;
+
+      a.cats.forEach(c => {
+        html += `
+        <tr class="resact-cat" data-group="${aid}" data-resact-act="${escHtmlResAct(actividad)}" data-resact-cat="${escHtmlResAct(c.categoria)}" style="cursor:pointer; display:none;">
+          <td style="padding-left:34px;">${escHtmlResAct(c.categoria)}</td>
+          <td style="text-align:right;">${moneyARS.format(c.ingresos)}</td>
+          <td style="text-align:right;">${moneyARS.format(c.gastos)}</td>
+          <td style="text-align:right;">${resActResultadoHtml(c.ingresos - c.gastos)}</td>
+        </tr>`;
+      });
+    });
+
+    html += `
+      <tr style="border-top:2px solid var(--t-border,#e5e7eb);">
+        <td><strong>Total</strong></td>
+        <td style="text-align:right;"><strong>${moneyARS.format(totIng)}</strong></td>
+        <td style="text-align:right;"><strong>${moneyARS.format(totGas)}</strong></td>
+        <td style="text-align:right;">${resActResultadoHtml(totIng - totGas)}</td>
+      </tr>`;
+
+    body.innerHTML = `
+      <div class="table-wrapper">
+        <table class="socios-table" style="font-size:13px;">
+          <thead>
+            <tr>
+              <th>Actividad / Categoría</th>
+              <th style="text-align:right;">Ingresos</th>
+              <th style="text-align:right;">Gastos</th>
+              <th style="text-align:right;">Resultado</th>
+            </tr>
+          </thead>
+          <tbody id="resActTbody">${html}</tbody>
+        </table>
+      </div>`;
+  } catch (e) {
+    console.error(e);
+    showError(body, 'Error inesperado');
+  }
+}
+
+async function toggleResActDetalle(tr) {
+  const next = tr.nextElementSibling;
+  // Si ya está abierto el detalle de esta categoría, lo cierra
+  if (next && next.classList.contains('resact-detalle')) {
+    next.remove();
+    return;
+  }
+
+  const det = document.createElement('tr');
+  det.className = 'resact-detalle';
+  det.innerHTML = `<td colspan="4" style="padding:8px 8px 8px 34px;"><div class="muted small">Cargando...</div></td>`;
+  tr.after(det);
+  const celda = det.firstElementChild;
+
+  try {
+    const clubId = getActiveClubId();
+    const { data } = await fetchAuth(
+      `/club/${clubId}/reportes/resultado-actividad/detalle` +
+      `?anio=${encodeURIComponent(resActState.anio)}` +
+      `&actividad=${encodeURIComponent(tr.dataset.resactAct || '')}` +
+      `&categoria=${encodeURIComponent(tr.dataset.resactCat || '')}`
+    );
+    if (!data || !data.ok) {
+      celda.innerHTML = `<div class="muted small">${escHtmlResAct((data && data.error) || 'Error cargando el detalle')}</div>`;
+      return;
+    }
+
+    const rows = (data.rows || []).map(r => ({
+      ...r,
+      monto: r.tipo === 'Gasto' ? -Math.abs(Number(r.monto || 0)) : Number(r.monto || 0),
+      descripcion: escHtmlResAct(r.descripcion),
+      origen: escHtmlResAct(r.origen),
+      tipo: escHtmlResAct(r.tipo)
+    }));
+
+    celda.innerHTML = rows.length
+      ? renderTableGeneric({
+          columns: [
+            { key: 'fecha', label: 'Fecha' },
+            { key: 'tipo', label: 'Tipo' },
+            { key: 'origen', label: 'Origen' },
+            { key: 'descripcion', label: 'Descripción' },
+            { key: 'monto', label: 'Monto' }
+          ],
+          rows,
+          moneyKey: 'monto',
+          dateKey: 'fecha'
+        }).html + `<div class="muted small" style="margin-top:4px;">${rows.length} movimientos (los gastos se muestran en negativo)</div>`
+      : `<div class="muted small">Sin movimientos.</div>`;
+  } catch (e) {
+    console.error(e);
+    celda.innerHTML = `<div class="muted small">Error inesperado</div>`;
+  }
+}
+
+function initResultadoActividad() {
+  const card = $('card-resultado-actividad');
+  if (!card || card.dataset.bound === '1') return;
+  card.dataset.bound = '1';
+
+  // Selector de año (últimos 6 + "Todos")
+  const selAnio = $('resActAnio');
+  if (selAnio) {
+    const y = new Date().getFullYear();
+    let html = '';
+    for (let i = 0; i < 6; i++) html += `<option value="${y - i}">${y - i}</option>`;
+    html += `<option value="todos">Todos los años</option>`;
+    selAnio.innerHTML = html;
+    selAnio.value = resActState.anio;
+    selAnio.addEventListener('change', () => {
+      resActState.anio = selAnio.value;
+      loadResultadoActividad();
+    });
+  }
+
+  card.addEventListener('click', (ev) => {
+    const tr = ev.target.closest('tr[data-resact-act]');
+    if (!tr) return;
+
+    // Fila de actividad: muestra / oculta sus categorías
+    if (tr.dataset.target) {
+      const gid = tr.dataset.target;
+      const filas = card.querySelectorAll(`tr.resact-cat[data-group="${gid}"]`);
+      // OJO: la clase .hidden no oculta una fila en este panel; se usa display.
+      const abrir = filas.length && filas[0].style.display === 'none';
+      filas.forEach(f => {
+        f.style.display = abrir ? '' : 'none';
+        // Al cerrar la actividad, cierra también los detalles abiertos
+        if (!abrir && f.nextElementSibling && f.nextElementSibling.classList.contains('resact-detalle')) {
+          f.nextElementSibling.remove();
+        }
+      });
+      const arrow = tr.querySelector('.resact-arrow');
+      if (arrow) arrow.textContent = abrir ? '▼' : '▶';
+      return;
+    }
+
+    // Fila de categoría: muestra / oculta los movimientos
+    if (tr.dataset.resactCat !== undefined) {
+      toggleResActDetalle(tr);
+    }
+  });
+
+  loadResultadoActividad();
+}
+
+// =============================
 // INIT DASHBOARD
 // =============================
 async function initReportesSection() {
@@ -3852,6 +4060,9 @@ function applyReportesView(mode) {
 
   // ✅ NUEVO: Ingresos por socio
   initIngresosSocio();
+
+  // ✅ NUEVO: Resultado por actividad y categoría
+  initResultadoActividad();
 
 
   // =============================

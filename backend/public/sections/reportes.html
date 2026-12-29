@@ -370,6 +370,29 @@
     </div>
   </div>
 
+  <!-- BLOQUE – RESULTADO POR ACTIVIDAD Y CATEGORÍA (ancho completo) -->
+  <div class="report-card report-finanzas" id="card-resultado-actividad" style="grid-column: 1 / -1;">
+    <div class="card-header">
+      <div>
+        <h3 class="card-title">Resultado por actividad y categoría</h3>
+        <div class="card-subtitle muted">
+          Ingresos (cuotas + otros ingresos) contra gastos de cada actividad y categoría. Hacé clic en una actividad para ver sus categorías, y en una categoría para ver los movimientos.
+        </div>
+      </div>
+
+      <div class="card-toolbar" style="gap:6px;">
+        <select id="resActAnio" class="input-sm"></select>
+      </div>
+    </div>
+
+    <div class="card-body">
+      <div id="resActBody"><div class="muted small">Cargando…</div></div>
+      <div class="muted small" style="margin-top:8px;">
+        Las cuotas se asignan según la actividad y categoría actuales del socio. Los otros ingresos y los gastos, según lo que se eligió al cargarlos; si no se eligió nada, van a "Sin actividad".
+      </div>
+    </div>
+  </div>
+
 </div>
 <!-- /reportes-grid -->
 
