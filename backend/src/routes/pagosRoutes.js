@@ -413,8 +413,14 @@ SELECT
         let mesDesde = 1;
         if (socioInfo?.fecha_ingreso) {
           const fi = new Date(socioInfo.fecha_ingreso);
-          if (!Number.isNaN(fi.getTime()) && fi.getFullYear() === anioNow) {
-            mesDesde = fi.getMonth() + 1;
+          if (!Number.isNaN(fi.getTime())) {
+            if (fi.getFullYear() === anioNow) {
+              mesDesde = fi.getMonth() + 1;
+            } else if (fi.getFullYear() > anioNow) {
+              // Ingreso en un año futuro: todavía no corresponde ninguna cuota
+              // de este año (el for de abajo no itera).
+              mesDesde = 13;
+            }
           }
         }
 
